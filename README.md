@@ -64,7 +64,7 @@ src/core/    Engine code with no JUCE dependency (timing, MIDI mapping), unit te
 src/ui/      Transport bar, loop editor, lanes, Settings window
 src/         App entry point, main window, persistent settings
 tests/       Unit tests for src/core
-.github/     CI: build, test and package a DMG on macos-14
+.github/     CI: build, test and package a DMG on macos-15
 ```
 
 ## License
