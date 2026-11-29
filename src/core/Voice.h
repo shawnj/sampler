@@ -1,0 +1,143 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace sampler
+{
+
+// The playable part of a sample, in source-file sample frames.
+// One-shot plays start -> end once. Loop plays start -> loopEnd, then repeats
+// loopStart -> loopEnd until stopped.
+struct Region
+{
+    double start = 0.0;
+    double end = 0.0;
+    double loopStart = 0.0;
+    double loopEnd = 0.0;
+    bool loop = false;
+};
+
+// Smallest region the markers may form, in frames, so a region never
+// collapses to zero length.
+constexpr double kMinRegionFrames = 16.0;
+
+// Clamp and order a region so that
+//   0 <= start < end <= length and start <= loopStart < loopEnd <= end.
+inline Region normaliseRegion (Region r, double length) noexcept
+{
+    if (length <= kMinRegionFrames)
+        return { 0.0, std::max (0.0, length), 0.0, std::max (0.0, length), r.loop };
+
+    r.start = std::clamp (r.start, 0.0, length - kMinRegionFrames);
+    r.end = std::clamp (r.end, r.start + kMinRegionFrames, length);
+    r.loopStart = std::clamp (r.loopStart, r.start, r.end - kMinRegionFrames);
+    r.loopEnd = std::clamp (r.loopEnd, r.loopStart + kMinRegionFrames, r.end);
+    return r;
+}
+
+// One playing instance of a sample. Plain C++ so it can be unit tested; the
+// audio thread owns it and nothing here allocates or locks.
+class Voice
+{
+public:
+    // increment = source sample rate / output sample rate, so files play at
+    // their original pitch whatever the device rate is.
+    void trigger (const Region& region, double increment, float gain) noexcept
+    {
+        position = region.start;
+        step = increment > 0.0 ? increment : 1.0;
+        level = gain;
+        fadeRemaining = -1;
+        active = true;
+    }
+
+    // Stop with a short fade so it does not click.
+    void stop() noexcept
+    {
+        if (active && fadeRemaining < 0)
+            fadeRemaining = kFadeFrames;
+    }
+
+    void kill() noexcept { active = false; }
+
+    bool isActive() const noexcept { return active; }
+    double getPosition() const noexcept { return position; }
+
+    // Adds numFrames of output to out[0..numOut). A mono source plays on both
+    // outputs; a stereo source plays left/right. The region is passed on every
+    // call so marker edits take effect while the voice plays.
+    void render (const float* const* source, int sourceChannels, int64_t sourceLength,
+                 float* const* out, int numOut, int numFrames, const Region& region) noexcept
+    {
+        if (! active || source == nullptr || sourceChannels <= 0 || sourceLength <= 0)
+        {
+            active = false;
+            return;
+        }
+
+        const double length = static_cast<double> (sourceLength);
+        const double loopLength = region.loopEnd - region.loopStart;
+        const bool looping = region.loop && loopLength > 0.0;
+        const double hardEnd = std::min (looping ? region.loopEnd : region.end, length);
+
+        for (int i = 0; i < numFrames; ++i)
+        {
+            if (looping && position >= region.loopEnd)
+                position = region.loopStart + std::fmod (position - region.loopEnd, loopLength);
+
+            if (position >= hardEnd || position < 0.0)
+            {
+                active = false;
+                return;
+            }
+
+            float gain = level;
+            if (fadeRemaining >= 0)
+            {
+                if (fadeRemaining == 0)
+                {
+                    active = false;
+                    return;
+                }
+                gain *= static_cast<float> (fadeRemaining) / static_cast<float> (kFadeFrames);
+                --fadeRemaining;
+            }
+
+            const auto index = static_cast<int64_t> (position);
+            const auto frac = static_cast<float> (position - static_cast<double> (index));
+
+            // At a loop seam, interpolate towards the loop start instead of
+            // past the loop end.
+            int64_t next = index + 1;
+            if (looping && static_cast<double> (next) >= region.loopEnd)
+                next = static_cast<int64_t> (region.loopStart);
+            const bool hasNext = next < sourceLength;
+
+            for (int ch = 0; ch < numOut && ch < 2; ++ch)
+            {
+                if (out[ch] == nullptr)
+                    continue;
+
+                const float* src = source[std::min (ch, sourceChannels - 1)];
+                const float s0 = src[index];
+                const float s1 = hasNext ? src[next] : 0.0f;
+                out[ch][i] += gain * (s0 + frac * (s1 - s0));
+            }
+
+            position += step;
+        }
+    }
+
+    static constexpr int kFadeFrames = 128;
+
+private:
+    double position = 0.0;
+    double step = 1.0;
+    float level = 1.0f;
+    int fadeRemaining = -1;
+    bool active = false;
+};
+
+} // namespace sampler

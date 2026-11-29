@@ -17,6 +17,7 @@ public:
     void setSelected (bool selected);
     void setPlayheadStep (int step); // -1 hides the playhead
     void flash();                    // brief highlight, e.g. on MIDI note-on
+    void setSampleName (const juce::String& name);
 
     sampler::NoteValue getNoteValue() const { return noteValue; }
     int getNumSteps() const { return (int) steps.size(); }

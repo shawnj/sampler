@@ -1,0 +1,159 @@
+#include "SamplerEngine.h"
+
+SamplerEngine::SamplerEngine()
+{
+    formatManager.registerBasicFormats(); // WAV, AIFF (and FLAC/Ogg where built)
+
+    for (auto& v : pendingVelocity)
+        v.store (1.0f);
+}
+
+juce::String SamplerEngine::loadFile (int track, const juce::File& file)
+{
+    jassert (juce::MessageManager::existsAndIsCurrentThread());
+
+    const auto ext = file.getFileExtension().toLowerCase();
+    if (ext != ".wav" && ext != ".aif" && ext != ".aiff")
+        return "Only WAV and AIFF files can be loaded.";
+
+    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+    if (reader == nullptr)
+        return "Could not read " + file.getFileName() + ". It may be damaged or in an unsupported format.";
+
+    if (reader->lengthInSamples <= 0)
+        return file.getFileName() + " is empty.";
+
+    if (reader->lengthInSamples > maxFileFrames)
+        return file.getFileName() + " is longer than 10 minutes.";
+
+    auto data = std::make_shared<SampleData>();
+    const int channels = juce::jlimit (1, 2, (int) reader->numChannels);
+    const int length = (int) reader->lengthInSamples;
+
+    data->buffer.setSize (channels, length);
+    data->sampleRate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
+    data->file = file;
+
+    if (! reader->read (&data->buffer, 0, length, 0, true, channels > 1))
+        return "Could not read the audio in " + file.getFileName() + ".";
+
+    std::shared_ptr<const SampleData> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        auto& t = tracks[(size_t) track];
+        old = std::move (t.sample);
+        t.sample = data;
+        t.voice.kill();
+        t.start = 0.0;
+        t.end = (double) length;
+        t.loopStart = 0.0;
+        t.loopEnd = (double) length;
+        t.playPosition = -1.0;
+    }
+    // `old` is released here, on the message thread.
+
+    return {};
+}
+
+std::shared_ptr<const SampleData> SamplerEngine::getSample (int track) const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return tracks[(size_t) track].sample;
+}
+
+sampler::Region SamplerEngine::getRegion (int track) const
+{
+    const auto& t = tracks[(size_t) track];
+    return { t.start.load(), t.end.load(), t.loopStart.load(), t.loopEnd.load(), t.loop.load() };
+}
+
+void SamplerEngine::setRegion (int track, sampler::Region region)
+{
+    const auto sample = getSample (track);
+    if (sample == nullptr)
+        return;
+
+    region = sampler::normaliseRegion (region, (double) sample->getLength());
+
+    auto& t = tracks[(size_t) track];
+    t.start = region.start;
+    t.end = region.end;
+    t.loopStart = region.loopStart;
+    t.loopEnd = region.loopEnd;
+}
+
+void SamplerEngine::setLooping (int track, bool shouldLoop)
+{
+    tracks[(size_t) track].loop = shouldLoop;
+}
+
+void SamplerEngine::trigger (int track, float velocity)
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return;
+
+    pendingVelocity[(size_t) track].store (juce::jlimit (0.0f, 1.0f, velocity));
+    pendingTriggers.fetch_or (1u << (unsigned) track);
+}
+
+void SamplerEngine::release (int track)
+{
+    if (track >= 0 && track < sampler::kNumTracks)
+        pendingReleases.fetch_or (1u << (unsigned) track);
+}
+
+void SamplerEngine::stopAll()
+{
+    pendingStopAll.store (1);
+}
+
+void SamplerEngine::prepare (double outputSampleRate)
+{
+    outputRate.store (outputSampleRate > 0 ? outputSampleRate : 44100.0);
+}
+
+void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames)
+{
+    const juce::SpinLock::ScopedTryLockType sl (lock);
+    if (! sl.isLocked())
+        return; // a sample is being swapped; skip one block rather than wait
+
+    const auto triggers = pendingTriggers.exchange (0);
+    const auto releases = pendingReleases.exchange (0);
+    const bool stopEverything = pendingStopAll.exchange (0) != 0;
+    const double rate = outputRate.load();
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        auto& t = tracks[(size_t) i];
+        const auto* sample = t.sample.get();
+
+        if (sample == nullptr)
+        {
+            t.playPosition.store (-1.0);
+            continue;
+        }
+
+        const sampler::Region region { t.start.load(), t.end.load(), t.loopStart.load(), t.loopEnd.load(), t.loop.load() };
+        const unsigned bit = 1u << (unsigned) i;
+
+        if (stopEverything)
+            t.voice.stop();
+
+        if ((triggers & bit) != 0)
+        {
+            // Velocity curve: gentle square law, so soft hits are still audible.
+            const float v = pendingVelocity[(size_t) i].load();
+            t.voice.trigger (region, sample->sampleRate / rate, v * v * 0.5f + v * 0.5f);
+        }
+        else if ((releases & bit) != 0 && region.loop)
+        {
+            t.voice.stop();
+        }
+
+        t.voice.render (sample->buffer.getArrayOfReadPointers(), sample->buffer.getNumChannels(),
+                        sample->getLength(), outputs, numOutputs, numFrames, region);
+
+        t.playPosition.store (t.voice.isActive() ? t.voice.getPosition() : -1.0);
+    }
+}

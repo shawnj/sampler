@@ -56,6 +56,7 @@ target_sources(Sampler PRIVATE
     src/Main.cpp
     src/MainComponent.cpp
     src/AppSettings.cpp
+    src/engine/SamplerEngine.cpp
     src/ui/SettingsComponent.cpp
     src/ui/TransportBar.cpp
     src/ui/LoopEditor.cpp

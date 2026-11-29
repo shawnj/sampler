@@ -12,6 +12,14 @@ public:
     void initialise (const juce::String&) override
     {
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
+        openFiles (getCommandLineParameterArray());
+    }
+
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        juce::StringArray args;
+        args.addTokens (commandLine, true);
+        openFiles (args);
     }
 
     void shutdown() override { mainWindow = nullptr; }
@@ -19,6 +27,13 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    void openFiles (const juce::StringArray& files)
+    {
+        if (mainWindow != nullptr)
+            if (auto* content = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+                content->loadFilesIntoTracks (files);
+    }
+
     class MainWindow final : public juce::DocumentWindow
     {
     public:
