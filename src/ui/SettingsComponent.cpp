@@ -1,5 +1,7 @@
 #include "SettingsComponent.h"
 
+#include "engine/Recorder.h"
+
 namespace
 {
 // MIDI note number to a name such as "C1 (36)". Uses the convention where
@@ -41,6 +43,18 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& dm, AppSettings&
     sampleRateNote.setText ("Recordings use the sample rate chosen above.", juce::dontSendNotification);
     sampleRateNote.setColour (juce::Label::textColourId, juce::Colours::grey);
     addAndMakeVisible (sampleRateNote);
+
+    addAndMakeVisible (folderLabel);
+    folderPath.setText (Recorder::getRecordingsFolder().getFullPathName(), juce::dontSendNotification);
+    folderPath.setMinimumHorizontalScale (0.7f);
+    addAndMakeVisible (folderPath);
+    revealButton.onClick = []
+    {
+        const auto folder = Recorder::getRecordingsFolder();
+        folder.createDirectory();
+        folder.revealToUser();
+    };
+    addAndMakeVisible (revealButton);
 
     styleHeader (midiHeader);
     addAndMakeVisible (midiHeader);
@@ -95,7 +109,7 @@ void SettingsComponent::resized()
     // The device selector sizes itself to its content; give it what remains
     // after the fixed sections below.
     constexpr int rowH = 26, gap = 6;
-    const int fixedHeight = (rowH + gap) * 3 + (rowH + gap) * (2 + sampler::kNumTracks) + 12;
+    const int fixedHeight = (rowH + gap) * 4 + (rowH + gap) * (2 + sampler::kNumTracks) + 12;
     deviceSelector.setBounds (area.removeFromTop (juce::jmax (260, area.getHeight() - fixedHeight)));
 
     area.removeFromTop (12);
@@ -111,6 +125,12 @@ void SettingsComponent::resized()
     recordingHeader.setBounds (row());
     labelled (bitDepthLabel, bitDepthBox);
     sampleRateNote.setBounds (row());
+    {
+        auto r = row();
+        folderLabel.setBounds (r.removeFromLeft (140));
+        revealButton.setBounds (r.removeFromRight (120));
+        folderPath.setBounds (r.reduced (0, 0));
+    }
 
     midiHeader.setBounds (row());
     labelled (channelLabel, channelBox);

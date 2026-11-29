@@ -57,6 +57,7 @@ target_sources(Sampler PRIVATE
     src/MainComponent.cpp
     src/AppSettings.cpp
     src/engine/SamplerEngine.cpp
+    src/engine/Recorder.cpp
     src/ui/SettingsComponent.cpp
     src/ui/TransportBar.cpp
     src/ui/LoopEditor.cpp
@@ -81,3 +82,23 @@ target_link_libraries(Sampler
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# Recorder test: needs JUCE, so it lives here rather than in tests/.
+# ---------------------------------------------------------------------------
+if(SAMPLER_BUILD_TESTS)
+    juce_add_console_app(sampler_recorder_tests PRODUCT_NAME "sampler_recorder_tests")
+    target_sources(sampler_recorder_tests PRIVATE
+        tests/recorder_tests.cpp
+        src/engine/Recorder.cpp)
+    target_include_directories(sampler_recorder_tests PRIVATE src)
+    target_compile_definitions(sampler_recorder_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(sampler_recorder_tests
+        PRIVATE
+            juce::juce_audio_formats
+            juce::juce_events
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME recorder_tests COMMAND sampler_recorder_tests)
+endif()

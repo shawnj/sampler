@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "MidiMap.h"
+#include "engine/Recorder.h"
 #include "engine/SamplerEngine.h"
 #include "ui/LaneRow.h"
 #include "ui/LoopEditor.h"
@@ -60,11 +61,15 @@ private:
     void previewTrack();
     void updateMidiMap (const sampler::MidiMap& map);
     void pushPattern (int track);
+    void startRecording();
+    void stopRecording();
 
     AppSettings settings;
     juce::AudioDeviceManager deviceManager;
     SamplerEngine engine;
     sampler::Sequencer sequencer;
+    Recorder recorder;
+    int recordingTrack = 0;
 
     TransportBar transport;
     std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
