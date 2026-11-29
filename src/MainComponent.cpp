@@ -12,11 +12,12 @@ MainComponent::MainComponent()
     transport.onLoad = [this] { loadSample(); };
     transport.onPlayStateChanged = [this] (bool shouldPlay)
     {
-        playPosition.store (0);
-        playing.store (shouldPlay);
+        sequencer.setPlaying (shouldPlay);
         if (! shouldPlay)
             engine.stopAll();
     };
+    transport.onBpmChanged = [this] (double bpm) { sequencer.setBpm (bpm); };
+    sequencer.setBpm (transport.getBpm());
     transport.onRecordChanged = [this] (bool)
     {
         // Recording arrives in v0.4.
@@ -43,10 +44,15 @@ MainComponent::MainComponent()
     {
         lanes[(size_t) i] = std::make_unique<LaneRow> (i);
         lanes[(size_t) i]->onSelect = [this] (int index) { selectTrack (index); };
+        lanes[(size_t) i]->onPatternChanged = [this] (int index) { pushPattern (index); };
+        lanes[(size_t) i]->onMuteChanged = [this] (int index, bool muted) { sequencer.setMuted (index, muted); };
         addAndMakeVisible (*lanes[(size_t) i]);
     }
 
     selectTrack (0);
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+        pushPattern (i);
 
     // Audio and MIDI devices. Restore the last setup if there is one.
     const auto savedState = settings.getAudioDeviceState();
@@ -108,10 +114,16 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         if (outputChannelData[ch] != nullptr)
             juce::FloatVectorOperations::clear (outputChannelData[ch], numSamples);
 
-    engine.render (outputChannelData, numOutputChannels, numSamples);
+    // Steps that start in this block, then render with them at exact frames.
+    std::array<sampler::StepEvent, 128> events;
+    const int numEvents = sequencer.advance (sampleRate.load(), numSamples, events.data(), (int) events.size());
+    engine.render (outputChannelData, numOutputChannels, numSamples, events.data(), numEvents);
+}
 
-    if (playing.load())
-        playPosition.fetch_add (numSamples);
+void MainComponent::pushPattern (int track)
+{
+    const auto& lane = *lanes[(size_t) track];
+    sequencer.setPattern (track, lane.getStepMask(), lane.getNumSteps(), lane.getNoteValue());
 }
 
 // ---------------------------------------------------------------------------
@@ -169,24 +181,12 @@ void MainComponent::timerCallback()
         if ((hits & (1u << (unsigned) i)) != 0)
             lanes[(size_t) i]->flash();
 
-    // Each lane counts its own steps against the shared sample clock.
-    const bool isPlaying = playing.load();
-    const auto position = playPosition.load();
-    const auto rate = sampleRate.load();
-    const auto bpm = transport.getBpm();
+    // Each lane counts its own steps against the shared beat clock.
+    const bool isPlaying = sequencer.isPlaying();
+    const auto beats = sequencer.getBeatPosition();
 
-    for (auto& lane : lanes)
-    {
-        if (! isPlaying)
-        {
-            lane->setPlayheadStep (-1);
-            continue;
-        }
-
-        const auto stepLength = sampler::stepLengthSamples (bpm, lane->getNoteValue(), rate);
-        const auto step = (int64_t) ((double) position / stepLength);
-        lane->setPlayheadStep ((int) (step % lane->getNumSteps()));
-    }
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+        lanes[(size_t) i]->setPlayheadStep (isPlaying ? sequencer.stepAt (i, beats) : -1);
 }
 
 void MainComponent::selectTrack (int index)

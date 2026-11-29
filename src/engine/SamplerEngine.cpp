@@ -112,7 +112,8 @@ void SamplerEngine::prepare (double outputSampleRate)
     outputRate.store (outputSampleRate > 0 ? outputSampleRate : 44100.0);
 }
 
-void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames)
+void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames,
+                            const sampler::StepEvent* events, int numEvents)
 {
     const juce::SpinLock::ScopedTryLockType sl (lock);
     if (! sl.isLocked())
@@ -151,8 +152,34 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
             t.voice.stop();
         }
 
-        t.voice.render (sample->buffer.getArrayOfReadPointers(), sample->buffer.getNumChannels(),
-                        sample->getLength(), outputs, numOutputs, numFrames, region);
+        // Render in segments, retriggering at each sequencer step for this track.
+        const double increment = sample->sampleRate / rate;
+        int cursor = 0;
+
+        auto renderUntil = [&] (int frame)
+        {
+            if (frame <= cursor)
+                return;
+
+            float* segment[2] {};
+            for (int ch = 0; ch < juce::jmin (2, numOutputs); ++ch)
+                segment[ch] = outputs[ch] != nullptr ? outputs[ch] + cursor : nullptr;
+
+            t.voice.render (sample->buffer.getArrayOfReadPointers(), sample->buffer.getNumChannels(),
+                            sample->getLength(), segment, juce::jmin (2, numOutputs), frame - cursor, region);
+            cursor = frame;
+        };
+
+        for (int e = 0; e < numEvents; ++e)
+        {
+            if (events[e].track != i)
+                continue;
+
+            renderUntil (events[e].offset);
+            t.voice.trigger (region, increment, 1.0f);
+        }
+
+        renderUntil (numFrames);
 
         t.playPosition.store (t.voice.isActive() ? t.voice.getPosition() : -1.0);
     }

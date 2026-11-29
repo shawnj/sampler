@@ -2,6 +2,7 @@
 
 #include "MidiMap.h"
 #include "Timing.h"
+#include "Sequencer.h"
 #include "Voice.h"
 
 #include <vector>
@@ -166,6 +167,99 @@ static void testPlaybackRate()
     CHECK (near (out[1], 0.5));
 }
 
+// Runs the sequencer for totalFrames in blocks of blockSize and returns the
+// absolute frame of every event for one track.
+static std::vector<int64_t> runSequencer (Sequencer& seq, int track, double sr, int64_t totalFrames, int blockSize)
+{
+    std::vector<int64_t> hits;
+    StepEvent events[64];
+    for (int64_t pos = 0; pos < totalFrames; pos += blockSize)
+    {
+        const int n = seq.advance (sr, blockSize, events, 64);
+        for (int i = 0; i < n; ++i)
+            if (events[i].track == track)
+                hits.push_back (pos + events[i].offset);
+    }
+    return hits;
+}
+
+static void testSequencerTiming()
+{
+    // 120 BPM at 48 kHz: 16ths every 6000 frames. All 16 steps on.
+    Sequencer seq;
+    seq.setPattern (0, 0xFFFFu, 16, NoteValue::sixteenth);
+    seq.setBpm (120.0);
+    seq.setPlaying (true);
+
+    auto hits = runSequencer (seq, 0, 48000.0, 48000, 500); // exactly one second
+    CHECK (hits.size() == 8);
+    for (size_t i = 0; i < hits.size(); ++i)
+        CHECK (hits[i] == (int64_t) i * 6000);
+}
+
+static void testSequencerBlockSizeIndependent()
+{
+    // The same pattern gives the same hits whatever the block size, so a
+    // step on a block boundary is neither doubled nor dropped.
+    Sequencer s1, s2;
+    for (auto* s : { &s1, &s2 })
+    {
+        s->setPattern (1, 0b1011u, 4, NoteValue::eighth);
+        s->setBpm (133.0);
+        s->setPlaying (true);
+    }
+    auto h1 = runSequencer (s1, 1, 44100.0, 44100 * 4, 64);
+    auto h2 = runSequencer (s2, 1, 44100.0, 44100 * 4, 1000);
+    CHECK (h1.size() == h2.size());
+    for (size_t i = 0; i < h1.size() && i < h2.size(); ++i)
+        CHECK (std::abs (h1[i] - h2[i]) <= 1);
+}
+
+static void testSequencerPolymeter()
+{
+    // 4ths lane with 4 steps and 16ths lane with 16 steps line up on every bar.
+    Sequencer seq;
+    seq.setPattern (0, 0x1u, 4, NoteValue::quarter);      // step 1 only
+    seq.setPattern (1, 0x1u, 16, NoteValue::sixteenth);   // step 1 only
+    seq.setBpm (100.0);
+    seq.setPlaying (true);
+
+    StepEvent events[64];
+    std::vector<int64_t> a, b;
+    for (int64_t pos = 0; pos < 44100 * 10; pos += 256)
+    {
+        const int n = seq.advance (44100.0, 256, events, 64);
+        for (int i = 0; i < n; ++i)
+            (events[i].track == 0 ? a : b).push_back (pos + events[i].offset);
+    }
+    CHECK (! a.empty());
+    CHECK (a == b);
+
+    // Step lookup for the playheads.
+    CHECK (seq.stepAt (0, 0.0) == 0);
+    CHECK (seq.stepAt (0, 5.5) == 1);  // beat 5.5 -> 6th quarter -> step 1 of 4
+    CHECK (seq.stepAt (1, 1.25) == 5);
+}
+
+static void testSequencerMuteAndStop()
+{
+    Sequencer seq;
+    seq.setPattern (2, 0xFFFFFFFFu, 32, NoteValue::sixteenth);
+    seq.setBpm (120.0);
+    seq.setPlaying (true);
+    seq.setMuted (2, true);
+    CHECK (runSequencer (seq, 2, 48000.0, 48000, 512).empty());
+
+    seq.setMuted (2, false);
+    seq.setPlaying (false);
+    CHECK (runSequencer (seq, 2, 48000.0, 48000, 512).empty());
+
+    // Restarting resets to step 1 at frame 0.
+    seq.setPlaying (true);
+    auto hits = runSequencer (seq, 2, 48000.0, 6000, 500);
+    CHECK (! hits.empty() && hits[0] == 0);
+}
+
 int main()
 {
     testStepLengths();
@@ -176,6 +270,10 @@ int main()
     testOneShot();
     testLoop();
     testPlaybackRate();
+    testSequencerTiming();
+    testSequencerBlockSizeIndependent();
+    testSequencerPolymeter();
+    testSequencerMuteAndStop();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");
