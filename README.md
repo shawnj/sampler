@@ -1,1 +1,72 @@
-# sampler
+# Sampler
+
+A 4-track sampler and step sequencer for Apple silicon Macs, built with C++20 and [JUCE](https://juce.com).
+
+## Features
+
+Planned for 1.0:
+
+- 4 sample tracks, loaded from WAV or AIFF files or recorded from an audio input
+- A loop editor per track with start, end and loop markers, plus one-shot or loop playback
+- A drum player with one lane per track. Each lane has its own note value (1/4, 1/8 or 1/16) and step count (1 to 32).
+- MIDI input: notes 36 to 39 (C1 to D#1) trigger Tracks 1 to 4 by default. You can change the mapping in Settings.
+- A Settings window for the audio input and output device, input channels, sample rate, buffer size, recording bit depth and MIDI input devices
+
+### Status
+
+| Version | Scope | State |
+| --- | --- | --- |
+| v0.1 | App shell, Settings window, MIDI input, lane editor with playheads, CI | In review |
+| v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | Next |
+| v0.3 | Sequencer playback of the lanes | Planned |
+| v0.4 | Recording from audio input | Planned |
+| v0.5 | Save/load projects, release DMG | Planned |
+
+## Install a build
+
+Every push to `main` and every pull request builds a DMG. To download it, open the run under **Actions**. Pushing a version tag (for example `git tag v0.1.0 && git push --tags`) also attaches the DMG to a GitHub Release.
+
+The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. Use either of these to open it:
+
+- In Finder, right-click **Sampler.app** and choose **Open**, then confirm.
+- Or run `xattr -dr com.apple.quarantine /Applications/Sampler.app` once.
+
+## Build from source
+
+You need macOS 13 or later on Apple silicon, Xcode 15 or later (or the Command Line Tools), and CMake 3.22 or later (`brew install cmake`).
+
+```sh
+git clone https://github.com/shawnj/sampler.git ~/repos/sampler
+cd ~/repos/sampler
+
+# Command-line build. The first configure downloads JUCE (about 1 minute).
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release -j
+open build/Sampler_artefacts/Release/Sampler.app
+
+# Run the unit tests
+ctest --test-dir build --output-on-failure
+```
+
+To debug in Xcode, generate an Xcode project instead:
+
+```sh
+cmake -S . -B build-xcode -G Xcode
+open build-xcode/Sampler.xcodeproj
+```
+
+To use a local JUCE checkout instead of downloading one, add `-DJUCE_SOURCE_DIR=/path/to/JUCE` when you configure.
+
+## Project layout
+
+```text
+src/core/    Engine code with no JUCE dependency (timing, MIDI mapping), unit tested
+src/ui/      Transport bar, loop editor, lanes, Settings window
+src/         App entry point, main window, persistent settings
+tests/       Unit tests for src/core
+.github/     CI: build, test and package a DMG on macos-14
+```
+
+## License
+
+This project is licensed under the GNU Affero General Public License v3, the same open-source license that JUCE is used under here. See [LICENSE](LICENSE).

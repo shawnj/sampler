@@ -1,0 +1,51 @@
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+
+// Top menu row: Settings and Load on the left, then transport controls
+// (Play/Stop, BPM, Record) and an input level meter.
+class TransportBar final : public juce::Component
+{
+public:
+    TransportBar();
+
+    void resized() override;
+    void paint (juce::Graphics& g) override;
+
+    double getBpm() const { return bpmSlider.getValue(); }
+    void setBpm (double bpm);
+
+    bool isPlaying() const { return playButton.getToggleState(); }
+
+    // Input level, 0..1 (peak). Called from the UI timer.
+    void setInputLevel (float level);
+
+    std::function<void()> onSettings;
+    std::function<void()> onLoad;
+    std::function<void (bool playing)> onPlayStateChanged;
+    std::function<void (double bpm)> onBpmChanged;
+    std::function<void (bool armed)> onRecordChanged;
+
+private:
+    class LevelMeter final : public juce::Component
+    {
+    public:
+        void setLevel (float newLevel);
+        void paint (juce::Graphics& g) override;
+
+    private:
+        float level = 0.0f;
+    };
+
+    juce::TextButton settingsButton { "Settings" };
+    juce::TextButton loadButton { "Load" };
+    juce::TextButton playButton { "Play" };
+    juce::Label bpmLabel { {}, "BPM" };
+    juce::Slider bpmSlider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
+    juce::TextButton recordButton { "Rec" };
+    LevelMeter meter;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransportBar)
+};

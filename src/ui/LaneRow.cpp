@@ -1,0 +1,189 @@
+#include "LaneRow.h"
+
+namespace
+{
+const juce::Colour stepOnColour { 0xff5ac8fa };
+const juce::Colour selectedColour { 0xff4da3ff };
+} // namespace
+
+LaneRow::LaneRow (int trackIndex) : track (trackIndex)
+{
+    nameLabel.setText ("Track " + juce::String (track + 1), juce::dontSendNotification);
+    nameLabel.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (nameLabel);
+    addAndMakeVisible (grid);
+
+    noteValueBox.addItem ("4ths", (int) sampler::NoteValue::quarter);
+    noteValueBox.addItem ("8ths", (int) sampler::NoteValue::eighth);
+    noteValueBox.addItem ("16ths", (int) sampler::NoteValue::sixteenth);
+    noteValueBox.setTooltip ("Note value of one step in this lane");
+    noteValueBox.onChange = [this] { setNoteValue ((sampler::NoteValue) noteValueBox.getSelectedId()); };
+    addAndMakeVisible (noteValueBox);
+
+    stepsSlider.setRange (sampler::kMinSteps, sampler::kMaxSteps, 1.0);
+    stepsSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 22);
+    stepsSlider.setTooltip ("Number of steps in this lane");
+    stepsSlider.onValueChange = [this] { setNumSteps ((int) stepsSlider.getValue()); };
+    addAndMakeVisible (stepsSlider);
+
+    // Default: one bar of 16ths.
+    noteValueBox.setSelectedId ((int) noteValue, juce::dontSendNotification);
+    setNumSteps (sampler::stepsPerBar (noteValue));
+}
+
+void LaneRow::setNoteValue (sampler::NoteValue nv)
+{
+    if (nv == noteValue)
+        return;
+
+    noteValue = nv;
+    // Changing the note value resets the lane to one bar at that value.
+    setNumSteps (sampler::stepsPerBar (nv));
+}
+
+void LaneRow::setNumSteps (int n)
+{
+    n = sampler::clampSteps (n);
+    steps.resize ((size_t) n, false);
+    stepsSlider.setValue (n, juce::dontSendNotification);
+    grid.repaint();
+}
+
+void LaneRow::setSelected (bool shouldBeSelected)
+{
+    if (selected != shouldBeSelected)
+    {
+        selected = shouldBeSelected;
+        repaint();
+    }
+}
+
+void LaneRow::setPlayheadStep (int step)
+{
+    if (playhead != step)
+    {
+        playhead = step;
+        grid.repaint();
+    }
+}
+
+void LaneRow::flash()
+{
+    flashAlpha = 1.0f;
+    repaint();
+
+    // Fade out over ~200 ms.
+    juce::Component::SafePointer<LaneRow> safe (this);
+    for (int i = 1; i <= 5; ++i)
+        juce::Timer::callAfterDelay (40 * i, [safe, i]
+        {
+            if (safe != nullptr)
+            {
+                safe->flashAlpha = 1.0f - (float) i / 5.0f;
+                safe->repaint();
+            }
+        });
+}
+
+void LaneRow::paint (juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat().reduced (1.0f);
+    const auto bg = findColour (juce::ResizableWindow::backgroundColourId);
+
+    g.setColour (bg.brighter (0.06f));
+    g.fillRoundedRectangle (bounds, 5.0f);
+
+    if (flashAlpha > 0.0f)
+    {
+        g.setColour (stepOnColour.withAlpha (0.25f * flashAlpha));
+        g.fillRoundedRectangle (bounds, 5.0f);
+    }
+
+    g.setColour (selected ? selectedColour : juce::Colours::white.withAlpha (0.2f));
+    g.drawRoundedRectangle (bounds, 5.0f, selected ? 2.0f : 1.0f);
+}
+
+void LaneRow::resized()
+{
+    auto area = getLocalBounds().reduced (8, 6);
+
+    nameLabel.setBounds (area.removeFromLeft (80));
+    stepsSlider.setBounds (area.removeFromRight (100));
+    area.removeFromRight (6);
+    noteValueBox.setBounds (area.removeFromRight (80).withSizeKeepingCentre (80, 24));
+    area.removeFromRight (10);
+    grid.setBounds (area);
+}
+
+void LaneRow::mouseDown (const juce::MouseEvent&)
+{
+    if (onSelect)
+        onSelect (track);
+}
+
+// ---------------------------------------------------------------------------
+
+int LaneRow::StepGrid::stepAt (juce::Point<int> p) const
+{
+    const int n = lane.getNumSteps();
+    if (n == 0 || getWidth() <= 0 || ! getLocalBounds().contains (p))
+        return -1;
+
+    return juce::jlimit (0, n - 1, p.x * n / getWidth());
+}
+
+void LaneRow::StepGrid::mouseDown (const juce::MouseEvent& e)
+{
+    if (lane.onSelect)
+        lane.onSelect (lane.track);
+
+    const int step = stepAt (e.getPosition());
+    if (step < 0)
+        return;
+
+    // Click toggles; dragging paints the same value across steps.
+    paintValue = ! lane.steps[(size_t) step];
+    lane.steps[(size_t) step] = paintValue;
+    lastStep = step;
+    repaint();
+}
+
+void LaneRow::StepGrid::mouseDrag (const juce::MouseEvent& e)
+{
+    const int step = stepAt (e.getPosition());
+    if (step < 0 || step == lastStep)
+        return;
+
+    lane.steps[(size_t) step] = paintValue;
+    lastStep = step;
+    repaint();
+}
+
+void LaneRow::StepGrid::paint (juce::Graphics& g)
+{
+    const int n = lane.getNumSteps();
+    if (n == 0)
+        return;
+
+    const auto bounds = getLocalBounds().toFloat();
+    const float cellW = bounds.getWidth() / (float) n;
+    const int stepsPerBeat = sampler::stepsPerBar (lane.noteValue) / 4;
+
+    for (int i = 0; i < n; ++i)
+    {
+        auto cell = juce::Rectangle<float> (bounds.getX() + (float) i * cellW, bounds.getY(), cellW, bounds.getHeight())
+                        .reduced (juce::jmin (3.0f, cellW * 0.12f), 3.0f);
+
+        const bool onBeat = i % stepsPerBeat == 0;
+        const auto off = juce::Colours::white.withAlpha (onBeat ? 0.16f : 0.08f);
+
+        g.setColour (lane.steps[(size_t) i] ? stepOnColour : off);
+        g.fillRoundedRectangle (cell, 4.0f);
+
+        if (i == lane.playhead)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.8f));
+            g.drawRoundedRectangle (cell, 4.0f, 2.0f);
+        }
+    }
+}

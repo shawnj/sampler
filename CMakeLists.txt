@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Apple silicon, macOS 13+. Must be set before project().
+set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target architectures")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
+
+project(Sampler VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+option(SAMPLER_BUILD_APP "Build the JUCE application" ON)
+option(SAMPLER_BUILD_TESTS "Build the engine unit tests" ON)
+
+# ---------------------------------------------------------------------------
+# Engine core: plain C++ with no JUCE dependency, so it is easy to unit test.
+# ---------------------------------------------------------------------------
+add_library(sampler_core INTERFACE)
+target_include_directories(sampler_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+
+if(SAMPLER_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+if(NOT SAMPLER_BUILD_APP)
+    return()
+endif()
+
+# ---------------------------------------------------------------------------
+# JUCE (AGPLv3). Pinned to a release tag; use -DJUCE_SOURCE_DIR=<path> to point
+# at a local checkout instead of downloading.
+# ---------------------------------------------------------------------------
+include(FetchContent)
+set(JUCE_SOURCE_DIR "" CACHE PATH "Optional local JUCE checkout")
+if(JUCE_SOURCE_DIR)
+    add_subdirectory(${JUCE_SOURCE_DIR} ${CMAKE_BINARY_DIR}/juce EXCLUDE_FROM_ALL)
+else()
+    FetchContent_Declare(juce
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 9.0.6
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(juce)
+endif()
+
+juce_add_gui_app(Sampler
+    PRODUCT_NAME "Sampler"
+    COMPANY_NAME "Sampler"
+    BUNDLE_ID "io.github.shawnj.sampler"
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Sampler records audio from your input device into a track."
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+target_sources(Sampler PRIVATE
+    src/Main.cpp
+    src/MainComponent.cpp
+    src/AppSettings.cpp
+    src/ui/SettingsComponent.cpp
+    src/ui/TransportBar.cpp
+    src/ui/LoopEditor.cpp
+    src/ui/LaneRow.cpp)
+
+target_include_directories(Sampler PRIVATE src)
+
+target_compile_definitions(Sampler PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:Sampler,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:Sampler,JUCE_VERSION>")
+
+target_link_libraries(Sampler
+    PRIVATE
+        sampler_core
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_audio_devices
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
