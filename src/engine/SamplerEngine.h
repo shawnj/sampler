@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiMap.h"
+#include "Sequencer.h"
 #include "Voice.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -60,7 +61,10 @@ public:
     // --- Audio thread -------------------------------------------------------
 
     void prepare (double outputSampleRate);
-    void render (float* const* outputs, int numOutputs, int numFrames);
+    // Renders all tracks. events (sorted by offset) trigger tracks at exact
+    // frames inside the block, for the step sequencer.
+    void render (float* const* outputs, int numOutputs, int numFrames,
+                 const sampler::StepEvent* events = nullptr, int numEvents = 0);
 
     static constexpr int64_t maxFileFrames = 48000 * 60 * 10; // 10 minutes at 48 kHz
 

@@ -17,8 +17,8 @@ Planned for 1.0:
 | Version | Scope | State |
 | --- | --- | --- |
 | v0.1 | App shell, Settings window, MIDI input, lane editor with playheads, CI | Done |
-| v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | In review |
-| v0.3 | Sequencer playback of the lanes | Planned |
+| v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | Done |
+| v0.3 | Sequencer playback of the lanes, per-lane mute | In review |
 | v0.4 | Recording from audio input | Planned |
 | v0.5 | Save/load projects, release DMG | Planned |
 
@@ -28,6 +28,8 @@ Planned for 1.0:
 - **Set the region:** drag the blue Start and End markers, which sit along the bottom of the waveform.
 - **Loop:** turn on **Loop** to show the orange Loop Start and Loop End markers along the top. In loop mode, the track plays from Start to Loop End, then repeats the shaded loop.
 - **Play:** click **Preview**, or play the track's MIDI note (36 to 39 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
+- **Program a beat:** click steps in a lane to turn them on, or drag across steps to paint several. Set each lane's note value (4ths, 8ths, 16ths) and step count, then press **Play**. Lanes with different lengths cycle independently, so a 3-step lane against a 16-step lane gives a polyrhythm. **M** mutes a lane.
+- **Tempo:** change the BPM at any time; lanes stay in sync.
 - **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to four files into Tracks 1 to 4.
 
 ## Install a build

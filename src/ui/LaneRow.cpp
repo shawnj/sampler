@@ -28,6 +28,17 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     stepsSlider.onValueChange = [this] { setNumSteps ((int) stepsSlider.getValue()); };
     addAndMakeVisible (stepsSlider);
 
+    muteButton.setClickingTogglesState (true);
+    muteButton.setTooltip ("Mute this lane");
+    muteButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffc8a137));
+    muteButton.onClick = [this]
+    {
+        if (onMuteChanged)
+            onMuteChanged (track, muteButton.getToggleState());
+        grid.repaint();
+    };
+    addAndMakeVisible (muteButton);
+
     // Default: one bar of 16ths.
     noteValueBox.setSelectedId ((int) noteValue, juce::dontSendNotification);
     setNumSteps (sampler::stepsPerBar (noteValue));
@@ -48,7 +59,23 @@ void LaneRow::setNumSteps (int n)
     n = sampler::clampSteps (n);
     steps.resize ((size_t) n, false);
     stepsSlider.setValue (n, juce::dontSendNotification);
+    patternChanged();
+}
+
+void LaneRow::patternChanged()
+{
     grid.repaint();
+    if (onPatternChanged)
+        onPatternChanged (track);
+}
+
+uint32_t LaneRow::getStepMask() const
+{
+    uint32_t mask = 0;
+    for (size_t i = 0; i < steps.size() && i < 32; ++i)
+        if (steps[i])
+            mask |= 1u << (unsigned) i;
+    return mask;
 }
 
 void LaneRow::setSampleName (const juce::String& name)
@@ -117,6 +144,8 @@ void LaneRow::resized()
     auto area = getLocalBounds().reduced (8, 6);
 
     nameLabel.setBounds (area.removeFromLeft (110));
+    muteButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
+    area.removeFromRight (6);
     stepsSlider.setBounds (area.removeFromRight (100));
     area.removeFromRight (6);
     noteValueBox.setBounds (area.removeFromRight (80).withSizeKeepingCentre (80, 24));
@@ -154,7 +183,7 @@ void LaneRow::StepGrid::mouseDown (const juce::MouseEvent& e)
     paintValue = ! lane.steps[(size_t) step];
     lane.steps[(size_t) step] = paintValue;
     lastStep = step;
-    repaint();
+    lane.patternChanged();
 }
 
 void LaneRow::StepGrid::mouseDrag (const juce::MouseEvent& e)
@@ -165,7 +194,7 @@ void LaneRow::StepGrid::mouseDrag (const juce::MouseEvent& e)
 
     lane.steps[(size_t) step] = paintValue;
     lastStep = step;
-    repaint();
+    lane.patternChanged();
 }
 
 void LaneRow::StepGrid::paint (juce::Graphics& g)
@@ -186,7 +215,8 @@ void LaneRow::StepGrid::paint (juce::Graphics& g)
         const bool onBeat = i % stepsPerBeat == 0;
         const auto off = juce::Colours::white.withAlpha (onBeat ? 0.16f : 0.08f);
 
-        g.setColour (lane.steps[(size_t) i] ? stepOnColour : off);
+        const auto on = lane.muteButton.getToggleState() ? stepOnColour.withAlpha (0.35f) : stepOnColour;
+        g.setColour (lane.steps[(size_t) i] ? on : off);
         g.fillRoundedRectangle (cell, 4.0f);
 
         if (i == lane.playhead)

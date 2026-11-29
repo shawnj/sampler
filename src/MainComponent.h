@@ -16,8 +16,8 @@
 // The main window's content: transport bar, track tabs, loop editor and the
 // four drum-player lanes. It also owns the audio device and MIDI input.
 //
-// The audio callback renders the sampler engine, meters the input and runs the
-// sample clock that moves the lane playheads.
+// The audio callback advances the step sequencer, renders the sampler engine
+// with the steps at exact frames, and meters the input.
 class MainComponent final : public juce::Component,
                             public juce::FileDragAndDropTarget,
                             private juce::AudioIODeviceCallback,
@@ -59,10 +59,12 @@ private:
     void loadIntoTrack (int track, const juce::File& file);
     void previewTrack();
     void updateMidiMap (const sampler::MidiMap& map);
+    void pushPattern (int track);
 
     AppSettings settings;
     juce::AudioDeviceManager deviceManager;
     SamplerEngine engine;
+    sampler::Sequencer sequencer;
 
     TransportBar transport;
     std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
@@ -74,8 +76,6 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     // Shared between threads.
-    std::atomic<bool> playing { false };
-    std::atomic<int64_t> playPosition { 0 };     // samples since Play
     std::atomic<double> sampleRate { 44100.0 };
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<uint32_t> midiHits { 0 };        // bit per track, set on note-on
