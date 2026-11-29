@@ -22,7 +22,7 @@ public:
     std::function<void (const sampler::MidiMap&)> onMidiMapChanged;
 
     static constexpr int preferredWidth = 620;
-    static constexpr int preferredHeight = 720;
+    static constexpr int preferredHeight = 760;
 
 private:
     void midiMapEdited();
@@ -35,6 +35,9 @@ private:
     juce::Label bitDepthLabel { {}, "Bit depth" };
     juce::ComboBox bitDepthBox;
     juce::Label sampleRateNote;
+    juce::Label folderLabel { {}, "Saved to" };
+    juce::Label folderPath;
+    juce::TextButton revealButton { "Show in Finder" };
 
     juce::Label midiHeader { {}, "MIDI note mapping" };
     juce::Label channelLabel { {}, "Channel" };

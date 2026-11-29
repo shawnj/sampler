@@ -19,6 +19,9 @@ public:
 
     bool isPlaying() const { return playButton.getToggleState(); }
 
+    // Shows recording state and elapsed time on the Rec button.
+    void setRecording (bool recording, double seconds = 0.0);
+
     // Input level, 0..1 (peak). Called from the UI timer.
     void setInputLevel (float level);
 

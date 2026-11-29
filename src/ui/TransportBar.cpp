@@ -27,6 +27,7 @@ TransportBar::TransportBar()
 
     recordButton.setClickingTogglesState (true);
     recordButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffc83737));
+    recordButton.setTooltip ("Record from the audio input into the selected track. Click again to stop.");
     recordButton.onClick = [this] { if (onRecordChanged) onRecordChanged (recordButton.getToggleState()); };
 
     for (auto* c : std::initializer_list<juce::Component*> { &settingsButton, &loadButton, &playButton,
@@ -37,6 +38,20 @@ TransportBar::TransportBar()
 void TransportBar::setBpm (double bpm)
 {
     bpmSlider.setValue (sampler::clampBpm (bpm), juce::dontSendNotification);
+}
+
+void TransportBar::setRecording (bool recording, double seconds)
+{
+    recordButton.setToggleState (recording, juce::dontSendNotification);
+
+    if (! recording)
+    {
+        recordButton.setButtonText ("Rec");
+        return;
+    }
+
+    const auto total = (int) seconds;
+    recordButton.setButtonText (juce::String (total / 60) + ":" + juce::String (total % 60).paddedLeft ('0', 2));
 }
 
 void TransportBar::setInputLevel (float level)

@@ -18,9 +18,12 @@ MainComponent::MainComponent()
     };
     transport.onBpmChanged = [this] (double bpm) { sequencer.setBpm (bpm); };
     sequencer.setBpm (transport.getBpm());
-    transport.onRecordChanged = [this] (bool)
+    transport.onRecordChanged = [this] (bool shouldRecord)
     {
-        // Recording arrives in v0.4.
+        if (shouldRecord)
+            startRecording();
+        else
+            stopRecording();
     };
     addAndMakeVisible (transport);
 
@@ -77,6 +80,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    recorder.stop();
     deviceManager.removeChangeListener (this);
     deviceManager.removeMidiInputDeviceCallback ({}, this);
     deviceManager.removeAudioCallback (this);
@@ -106,6 +110,8 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
             peak = juce::jmax (peak, juce::FloatVectorOperations::findMaximum (inputChannelData[ch], numSamples),
                                -juce::FloatVectorOperations::findMinimum (inputChannelData[ch], numSamples));
 
+    recorder.process (inputChannelData, numInputChannels, numSamples);
+
     // Keep the highest peak until the UI reads it.
     auto previous = inputPeak.load();
     while (peak > previous && ! inputPeak.compare_exchange_weak (previous, peak)) {}
@@ -118,6 +124,41 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
     std::array<sampler::StepEvent, 128> events;
     const int numEvents = sequencer.advance (sampleRate.load(), numSamples, events.data(), (int) events.size());
     engine.render (outputChannelData, numOutputChannels, numSamples, events.data(), numEvents);
+}
+
+void MainComponent::startRecording()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    const int inputs = device != nullptr ? device->getActiveInputChannels().countNumberOfSetBits() : 0;
+    const double rate = device != nullptr ? device->getCurrentSampleRate() : 0.0;
+
+    recordingTrack = selectedTrack;
+    const auto error = recorder.start (Recorder::makeRecordingFile (recordingTrack), rate,
+                                       juce::jmin (2, inputs), settings.getRecordBitDepth());
+    if (error.isNotEmpty())
+    {
+        transport.setRecording (false);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not start recording",
+                                                error, {}, this);
+        return;
+    }
+
+    transport.setRecording (true, 0.0);
+}
+
+void MainComponent::stopRecording()
+{
+    const bool dropped = recorder.hasDroppedSamples();
+    const auto file = recorder.stop();
+    transport.setRecording (false);
+
+    if (file.existsAsFile())
+        loadIntoTrack (recordingTrack, file);
+
+    if (dropped)
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Recording has gaps",
+                                                "The disk could not keep up, so parts of the recording were lost.",
+                                                {}, this);
 }
 
 void MainComponent::pushPattern (int track)
@@ -175,6 +216,16 @@ void MainComponent::timerCallback()
 {
     transport.setInputLevel (inputPeak.exchange (0.0f));
     loopEditor.updatePlayPosition();
+
+    if (recorder.isRecording())
+    {
+        const auto seconds = recorder.getSecondsRecorded();
+        transport.setRecording (true, seconds);
+
+        // Stop before a take becomes longer than a track can load.
+        if (seconds * sampleRate.load() >= (double) SamplerEngine::maxFileFrames)
+            stopRecording();
+    }
 
     const auto hits = midiHits.exchange (0);
     for (int i = 0; i < sampler::kNumTracks; ++i)
