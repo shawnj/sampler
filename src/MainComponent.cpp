@@ -14,6 +14,8 @@ MainComponent::MainComponent()
     {
         playPosition.store (0);
         playing.store (shouldPlay);
+        if (! shouldPlay)
+            engine.stopAll();
     };
     transport.onRecordChanged = [this] (bool)
     {
@@ -33,6 +35,7 @@ MainComponent::MainComponent()
         addAndMakeVisible (tab);
     }
 
+    loopEditor.onPreview = [this] { previewTrack(); };
     addAndMakeVisible (loopEditor);
 
     // Drum-player lanes
@@ -82,6 +85,7 @@ MainComponent::~MainComponent()
 void MainComponent::audioDeviceAboutToStart (juce::AudioIODevice* device)
 {
     sampleRate.store (device->getCurrentSampleRate());
+    engine.prepare (device->getCurrentSampleRate());
 }
 
 void MainComponent::audioDeviceStopped() {}
@@ -104,6 +108,8 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
         if (outputChannelData[ch] != nullptr)
             juce::FloatVectorOperations::clear (outputChannelData[ch], numSamples);
 
+    engine.render (outputChannelData, numOutputChannels, numSamples);
+
     if (playing.load())
         playPosition.fetch_add (numSamples);
 }
@@ -113,7 +119,7 @@ void MainComponent::audioDeviceIOCallbackWithContext (const float* const* inputC
 
 void MainComponent::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
 {
-    if (! message.isNoteOn())
+    if (! message.isNoteOnOrOff())
         return;
 
     sampler::MidiMap map;
@@ -122,8 +128,18 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mid
         map.notes[(size_t) i] = midiNotes[(size_t) i].load();
 
     const int track = map.trackForNote (message.getNoteNumber(), message.getChannel());
-    if (track >= 0)
+    if (track < 0)
+        return;
+
+    if (message.isNoteOn())
+    {
+        engine.trigger (track, message.getFloatVelocity());
         midiHits.fetch_or (1u << (unsigned) track);
+    }
+    else
+    {
+        engine.release (track);
+    }
 }
 
 void MainComponent::updateMidiMap (const sampler::MidiMap& map)
@@ -146,6 +162,7 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 void MainComponent::timerCallback()
 {
     transport.setInputLevel (inputPeak.exchange (0.0f));
+    loopEditor.updatePlayPosition();
 
     const auto hits = midiHits.exchange (0);
     for (int i = 0; i < sampler::kNumTracks; ++i)
@@ -213,10 +230,79 @@ void MainComponent::loadSample()
                                                        "*.wav;*.aif;*.aiff");
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [] (const juce::FileChooser&)
+                              [this, track = selectedTrack] (const juce::FileChooser& chooser)
                               {
-                                  // Sample loading arrives in v0.2.
+                                  const auto file = chooser.getResult();
+                                  if (file.existsAsFile())
+                                      loadIntoTrack (track, file);
                               });
+}
+
+void MainComponent::loadIntoTrack (int track, const juce::File& file)
+{
+    const auto error = engine.loadFile (track, file);
+    if (error.isNotEmpty())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not load sample", error,
+                                                {}, this);
+        return;
+    }
+
+    lanes[(size_t) track]->setSampleName (file.getFileNameWithoutExtension());
+    selectTrack (track);
+    loopEditor.sampleChanged();
+}
+
+void MainComponent::loadFilesIntoTracks (const juce::StringArray& files)
+{
+    int track = 0;
+    for (const auto& f : files)
+    {
+        const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (f.unquoted()));
+        if (track < sampler::kNumTracks && file.existsAsFile() && file.hasFileExtension ("wav;aif;aiff"))
+            loadIntoTrack (track++, file);
+    }
+
+    if (track > 0)
+        selectTrack (0);
+}
+
+void MainComponent::previewTrack()
+{
+    const int track = selectedTrack;
+
+    // Preview starts the track; pressing it again stops a playing loop.
+    if (engine.isLooping (track) && engine.getPlayPosition (track) >= 0.0)
+        engine.release (track);
+    else
+        engine.trigger (track, 1.0f);
+}
+
+bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;aif;aiff"))
+            return true;
+    return false;
+}
+
+void MainComponent::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    // Dropped on a lane: load into that track. Anywhere else: the selected track.
+    int track = selectedTrack;
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+        if (lanes[(size_t) i]->getBounds().contains (x, y))
+            track = i;
+
+    for (const auto& f : files)
+    {
+        const juce::File file (f);
+        if (file.hasFileExtension ("wav;aif;aiff"))
+        {
+            loadIntoTrack (track, file);
+            return;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

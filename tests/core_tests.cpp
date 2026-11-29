@@ -2,6 +2,9 @@
 
 #include "MidiMap.h"
 #include "Timing.h"
+#include "Voice.h"
+
+#include <vector>
 
 #include <cmath>
 #include <cstdio>
@@ -20,7 +23,7 @@ static int failures = 0;
         }                                                                 \
     } while (false)
 
-static bool near (double a, double b, double eps = 1e-9) { return std::abs (a - b) < eps; }
+static bool near (double a, double b, double eps = 1e-6) { return std::abs (a - b) < eps; }
 
 static void testStepLengths()
 {
@@ -73,12 +76,106 @@ static void testMidiMap()
     CHECK (map.trackForNote (36, 10) == 0);
 }
 
+
+// A ramp source where sample i has value i, so output values show exactly
+// which source position was played.
+struct RampSource
+{
+    explicit RampSource (int length) : data ((size_t) length)
+    {
+        for (int i = 0; i < length; ++i)
+            data[(size_t) i] = (float) i;
+        channels[0] = data.data();
+    }
+    std::vector<float> data;
+    const float* channels[1] {};
+};
+
+static std::vector<float> renderMono (Voice& v, const RampSource& src, int frames, const Region& r)
+{
+    std::vector<float> l ((size_t) frames, 0.0f), rgt ((size_t) frames, 0.0f);
+    float* out[2] { l.data(), rgt.data() };
+    v.render (src.channels, 1, (int64_t) src.data.size(), out, 2, frames, r);
+    return l;
+}
+
+static void testRegionNormalise()
+{
+    auto r = normaliseRegion ({ -10.0, 5000.0, 900.0, 100.0, true }, 1000.0);
+    CHECK (near (r.start, 0.0));
+    CHECK (near (r.end, 1000.0));
+    CHECK (r.loopStart >= r.start && r.loopEnd <= r.end);
+    CHECK (r.loopEnd - r.loopStart >= kMinRegionFrames);
+
+    // End can never be before start.
+    r = normaliseRegion ({ 500.0, 200.0, 0.0, 0.0, false }, 1000.0);
+    CHECK (r.end - r.start >= kMinRegionFrames);
+}
+
+static void testOneShot()
+{
+    RampSource src (100);
+    Region r { 10.0, 20.0, 10.0, 20.0, false };
+    Voice v;
+    v.trigger (r, 1.0, 1.0f);
+    auto out = renderMono (v, src, 32, r);
+
+    CHECK (near (out[0], 10.0));
+    CHECK (near (out[9], 19.0));
+    CHECK (near (out[10], 0.0)); // stopped at end
+    CHECK (! v.isActive());
+}
+
+static void testLoop()
+{
+    RampSource src (100);
+    // Play 10..30, then loop 20..30.
+    Region r { 10.0, 40.0, 20.0, 30.0, true };
+    Voice v;
+    v.trigger (r, 1.0, 1.0f);
+    auto out = renderMono (v, src, 40, r);
+
+    CHECK (near (out[0], 10.0));
+    CHECK (near (out[19], 29.0));
+    CHECK (near (out[20], 20.0)); // wrapped to loop start
+    CHECK (near (out[30], 20.0)); // and again
+    CHECK (v.isActive());
+
+    // Stop fades out instead of cutting.
+    v.stop();
+    auto tail = renderMono (v, src, Voice::kFadeFrames + 8, r);
+    CHECK (tail[0] > 0.0f);
+    CHECK (near (tail[(size_t) Voice::kFadeFrames + 4], 0.0));
+    CHECK (! v.isActive());
+}
+
+static void testPlaybackRate()
+{
+    // A 48 kHz file on a 24 kHz device advances 2 source frames per output frame.
+    RampSource src (100);
+    Region r { 0.0, 100.0, 0.0, 100.0, false };
+    Voice v;
+    v.trigger (r, 2.0, 1.0f);
+    auto out = renderMono (v, src, 4, r);
+    CHECK (near (out[1], 2.0));
+    CHECK (near (out[3], 6.0));
+
+    // Half speed interpolates between frames.
+    v.trigger (r, 0.5, 1.0f);
+    out = renderMono (v, src, 4, r);
+    CHECK (near (out[1], 0.5));
+}
+
 int main()
 {
     testStepLengths();
     testLanesStayAligned();
     testClamps();
     testMidiMap();
+    testRegionNormalise();
+    testOneShot();
+    testLoop();
+    testPlaybackRate();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");

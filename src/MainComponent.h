@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "MidiMap.h"
+#include "engine/SamplerEngine.h"
 #include "ui/LaneRow.h"
 #include "ui/LoopEditor.h"
 #include "ui/TransportBar.h"
@@ -15,9 +16,10 @@
 // The main window's content: transport bar, track tabs, loop editor and the
 // four drum-player lanes. It also owns the audio device and MIDI input.
 //
-// v0.1: the audio callback outputs silence, meters the input and runs the
-// sample clock that moves the lane playheads. Sample playback arrives in v0.2.
+// The audio callback renders the sampler engine, meters the input and runs the
+// sample clock that moves the lane playheads.
 class MainComponent final : public juce::Component,
+                            public juce::FileDragAndDropTarget,
                             private juce::AudioIODeviceCallback,
                             private juce::MidiInputCallback,
                             private juce::ChangeListener,
@@ -29,6 +31,12 @@ public:
 
     void paint (juce::Graphics& g) override;
     void resized() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+
+    // Loads up to four files into Tracks 1-4, in order (command line / Finder "Open With").
+    void loadFilesIntoTracks (const juce::StringArray& files);
 
 private:
     // Audio thread
@@ -48,14 +56,17 @@ private:
     void selectTrack (int index);
     void openSettings();
     void loadSample();
+    void loadIntoTrack (int track, const juce::File& file);
+    void previewTrack();
     void updateMidiMap (const sampler::MidiMap& map);
 
     AppSettings settings;
     juce::AudioDeviceManager deviceManager;
+    SamplerEngine engine;
 
     TransportBar transport;
     std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
-    LoopEditor loopEditor;
+    LoopEditor loopEditor { engine };
     std::array<std::unique_ptr<LaneRow>, sampler::kNumTracks> lanes;
     int selectedTrack = 0;
 

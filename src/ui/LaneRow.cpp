@@ -10,6 +10,8 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
 {
     nameLabel.setText ("Track " + juce::String (track + 1), juce::dontSendNotification);
     nameLabel.setInterceptsMouseClicks (false, false);
+    nameLabel.setMinimumHorizontalScale (0.6f);
+    nameLabel.setFont (juce::FontOptions (13.0f));
     addAndMakeVisible (nameLabel);
     addAndMakeVisible (grid);
 
@@ -47,6 +49,13 @@ void LaneRow::setNumSteps (int n)
     steps.resize ((size_t) n, false);
     stepsSlider.setValue (n, juce::dontSendNotification);
     grid.repaint();
+}
+
+void LaneRow::setSampleName (const juce::String& name)
+{
+    nameLabel.setText ("Track " + juce::String (track + 1) + (name.isNotEmpty() ? "\n" + name : juce::String()),
+                       juce::dontSendNotification);
+    nameLabel.setTooltip (name);
 }
 
 void LaneRow::setSelected (bool shouldBeSelected)
@@ -107,7 +116,7 @@ void LaneRow::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
 
-    nameLabel.setBounds (area.removeFromLeft (80));
+    nameLabel.setBounds (area.removeFromLeft (110));
     stepsSlider.setBounds (area.removeFromRight (100));
     area.removeFromRight (6);
     noteValueBox.setBounds (area.removeFromRight (80).withSizeKeepingCentre (80, 24));

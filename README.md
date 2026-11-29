@@ -16,11 +16,19 @@ Planned for 1.0:
 
 | Version | Scope | State |
 | --- | --- | --- |
-| v0.1 | App shell, Settings window, MIDI input, lane editor with playheads, CI | In review |
-| v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | Next |
+| v0.1 | App shell, Settings window, MIDI input, lane editor with playheads, CI | Done |
+| v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | In review |
 | v0.3 | Sequencer playback of the lanes | Planned |
 | v0.4 | Recording from audio input | Planned |
 | v0.5 | Save/load projects, release DMG | Planned |
+
+## Using it
+
+- **Load a sample:** select a track tab and click **Load**, or drag a WAV or AIFF file onto the window. Dropping a file on a lane loads it into that lane's track.
+- **Set the region:** drag the blue Start and End markers, which sit along the bottom of the waveform.
+- **Loop:** turn on **Loop** to show the orange Loop Start and Loop End markers along the top. In loop mode, the track plays from Start to Loop End, then repeats the shaded loop.
+- **Play:** click **Preview**, or play the track's MIDI note (36 to 39 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
+- **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to four files into Tracks 1 to 4.
 
 ## Install a build
 
