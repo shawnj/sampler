@@ -26,10 +26,12 @@ Planned for 1.0:
 
 Every push to `main` and every pull request builds a DMG. To download it, open the run under **Actions**. Pushing a version tag (for example `git tag v0.1.0 && git push --tags`) also attaches the DMG to a GitHub Release.
 
-The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. Use either of these to open it:
+The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. After you drag it to Applications, use either of these to open it:
 
-- In Finder, right-click **Sampler.app** and choose **Open**, then confirm.
-- Or run `xattr -dr com.apple.quarantine /Applications/Sampler.app` once.
+- In Terminal, run `xattr -dr com.apple.quarantine /Applications/Sampler.app` once. This also fixes an "app is damaged" message.
+- Or try to open the app once, then go to **System Settings > Privacy & Security** and click **Open Anyway** next to the message about Sampler.
+
+On macOS 15 and later, right-clicking the app and choosing **Open** no longer bypasses this check.
 
 ## Build from source
 
