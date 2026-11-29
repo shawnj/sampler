@@ -1,0 +1,75 @@
+#pragma once
+
+#include "AppSettings.h"
+#include "MidiMap.h"
+#include "ui/LaneRow.h"
+#include "ui/LoopEditor.h"
+#include "ui/TransportBar.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include <array>
+#include <atomic>
+#include <memory>
+
+// The main window's content: transport bar, track tabs, loop editor and the
+// four drum-player lanes. It also owns the audio device and MIDI input.
+//
+// v0.1: the audio callback outputs silence, meters the input and runs the
+// sample clock that moves the lane playheads. Sample playback arrives in v0.2.
+class MainComponent final : public juce::Component,
+                            private juce::AudioIODeviceCallback,
+                            private juce::MidiInputCallback,
+                            private juce::ChangeListener,
+                            private juce::Timer
+{
+public:
+    MainComponent();
+    ~MainComponent() override;
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    // Audio thread
+    void audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
+                                           float* const* outputChannelData, int numOutputChannels,
+                                           int numSamples, const juce::AudioIODeviceCallbackContext& context) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice* device) override;
+    void audioDeviceStopped() override;
+
+    // MIDI thread
+    void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& message) override;
+
+    // Message thread
+    void changeListenerCallback (juce::ChangeBroadcaster* source) override;
+    void timerCallback() override;
+
+    void selectTrack (int index);
+    void openSettings();
+    void loadSample();
+    void updateMidiMap (const sampler::MidiMap& map);
+
+    AppSettings settings;
+    juce::AudioDeviceManager deviceManager;
+
+    TransportBar transport;
+    std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
+    LoopEditor loopEditor;
+    std::array<std::unique_ptr<LaneRow>, sampler::kNumTracks> lanes;
+    int selectedTrack = 0;
+
+    juce::Component::SafePointer<juce::DialogWindow> settingsWindow;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+
+    // Shared between threads.
+    std::atomic<bool> playing { false };
+    std::atomic<int64_t> playPosition { 0 };     // samples since Play
+    std::atomic<double> sampleRate { 44100.0 };
+    std::atomic<float> inputPeak { 0.0f };
+    std::atomic<uint32_t> midiHits { 0 };        // bit per track, set on note-on
+    std::atomic<int> midiChannel { 0 };
+    std::array<std::atomic<int>, sampler::kNumTracks> midiNotes {};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
+};
