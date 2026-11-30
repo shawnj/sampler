@@ -1,5 +1,6 @@
 // Save/load round trip for project folders.
 
+#include "PatternBars.h"
 #include "project/Project.h"
 
 #include <cmath>
@@ -287,12 +288,54 @@ static void testOldFourTrackProject()
     folder.deleteRecursively();
 }
 
+static void testTwoBarPatterns()
+{
+    // The bar count is not saved on its own: it comes back from the step
+    // count and note value, so 2-bar lanes round-trip with bar 2 intact.
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("sampler-bars-" + juce::String (juce::Random::getSystemRandom().nextInt64()) + ".sampler");
+
+    ProjectState state;
+    state.tracks[0].noteValue = sampler::NoteValue::sixteenth;
+    state.tracks[0].numSteps = 32;
+    state.tracks[0].stepMask = 0x80010001u; // bar 2 has the last step on
+    state.tracks[1].noteValue = sampler::NoteValue::eighth;
+    state.tracks[1].numSteps = 16;
+    state.tracks[1].stepMask = 0x8101u;
+    state.tracks[2].noteValue = sampler::NoteValue::quarter;
+    state.tracks[2].numSteps = 8;
+    state.tracks[2].stepMask = 0xa5u;
+    state.tracks[3].noteValue = sampler::NoteValue::eighth;
+    state.tracks[3].numSteps = 5; // custom
+    state.tracks[3].stepMask = 0x15u;
+
+    CHECK (project::save (state, folder).isEmpty());
+    ProjectState back;
+    CHECK (project::load (folder, back).isEmpty());
+
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK (back.tracks[(size_t) i].numSteps == state.tracks[(size_t) i].numSteps);
+        CHECK (back.tracks[(size_t) i].stepMask == state.tracks[(size_t) i].stepMask);
+        CHECK (back.tracks[(size_t) i].noteValue == state.tracks[(size_t) i].noteValue);
+    }
+
+    CHECK (sampler::barsForSteps (back.tracks[0].numSteps, back.tracks[0].noteValue) == 2);
+    CHECK (sampler::barsForSteps (back.tracks[1].numSteps, back.tracks[1].noteValue) == 2);
+    CHECK (sampler::barsForSteps (back.tracks[2].numSteps, back.tracks[2].noteValue) == 2);
+    CHECK (sampler::barsForSteps (back.tracks[3].numSteps, back.tracks[3].noteValue) == sampler::kCustomBars);
+    CHECK (sampler::barsForSteps (back.tracks[4].numSteps, back.tracks[4].noteValue) == 1); // default lane
+
+    folder.deleteRecursively();
+}
+
 int main()
 {
     testRoundTrip();
     testErrors();
     testSixTracks();
     testOldFourTrackProject();
+    testTwoBarPatterns();
 
     if (failures == 0)
         std::printf ("All project tests passed\n");

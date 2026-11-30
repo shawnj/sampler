@@ -1,6 +1,7 @@
 // Minimal self-contained tests for the engine core (no test framework needed).
 
 #include "MidiMap.h"
+#include "PatternBars.h"
 #include "PatternLength.h"
 #include "Mixer.h"
 #include "Timing.h"
@@ -591,6 +592,111 @@ static void testVoiceAppliesFilter()
     CHECK (near (renderWith (FilterType::off), 0.5, 1e-6));
 }
 
+static void testPatternBars()
+{
+    // Steps for 1 and 2 bars at each note value.
+    CHECK (stepsForBars (1, NoteValue::sixteenth) == 16);
+    CHECK (stepsForBars (2, NoteValue::sixteenth) == 32);
+    CHECK (stepsForBars (1, NoteValue::eighth) == 8);
+    CHECK (stepsForBars (2, NoteValue::eighth) == 16);
+    CHECK (stepsForBars (1, NoteValue::quarter) == 4);
+    CHECK (stepsForBars (2, NoteValue::quarter) == 8);
+    CHECK (stepsForBars (0, NoteValue::eighth) == 8);   // clamped to 1 bar
+    CHECK (stepsForBars (9, NoteValue::eighth) == 16);  // clamped to 2 bars
+
+    // The bar count follows from the step count; anything else is custom.
+    CHECK (barsForSteps (16, NoteValue::sixteenth) == 1);
+    CHECK (barsForSteps (32, NoteValue::sixteenth) == 2);
+    CHECK (barsForSteps (16, NoteValue::eighth) == 2);
+    CHECK (barsForSteps (8, NoteValue::quarter) == 2);
+    CHECK (barsForSteps (5, NoteValue::eighth) == kCustomBars);
+    CHECK (barsForSteps (24, NoteValue::sixteenth) == kCustomBars);
+    CHECK (barsForSteps (12, NoteValue::quarter) == kCustomBars);
+
+    // 1 -> 2 bars copies bar 1 into bar 2.
+    {
+        const auto p = setLaneBars (16, 0x1111u, NoteValue::sixteenth, 2);
+        CHECK (p.numSteps == 32);
+        CHECK (p.stepMask == 0x11111111u);
+    }
+    {
+        const auto p = setLaneBars (8, 0x81u, NoteValue::eighth, 2);
+        CHECK (p.numSteps == 16);
+        CHECK (p.stepMask == 0x8181u);
+    }
+    {
+        const auto p = setLaneBars (4, 0x5u, NoteValue::quarter, 2);
+        CHECK (p.numSteps == 8);
+        CHECK (p.stepMask == 0x55u);
+    }
+
+    // 2 -> 1 bar keeps bar 1 and drops bar 2.
+    {
+        const auto p = setLaneBars (32, 0xf0000101u, NoteValue::sixteenth, 1);
+        CHECK (p.numSteps == 16);
+        CHECK (p.stepMask == 0x0101u);
+    }
+    {
+        const auto p = setLaneBars (16, 0xff03u, NoteValue::eighth, 1);
+        CHECK (p.numSteps == 8);
+        CHECK (p.stepMask == 0x03u);
+    }
+
+    // Same length: nothing changes.
+    {
+        const auto p = setLaneBars (32, 0x80000001u, NoteValue::sixteenth, 2);
+        CHECK (p.numSteps == 32);
+        CHECK (p.stepMask == 0x80000001u);
+    }
+
+    // From a custom length: steps that fit stay, new ones start empty.
+    {
+        const auto p = setLaneBars (5, 0x1fu, NoteValue::eighth, 2);
+        CHECK (p.numSteps == 16);
+        CHECK (p.stepMask == 0x1fu);
+    }
+    {
+        const auto p = setLaneBars (24, 0xffffffu, NoteValue::sixteenth, 1);
+        CHECK (p.numSteps == 16);
+        CHECK (p.stepMask == 0xffffu);
+    }
+
+    // Stray bits above the step count are ignored, not copied into bar 2.
+    {
+        const auto p = setLaneBars (16, 0xffff0001u, NoteValue::sixteenth, 2);
+        CHECK (p.stepMask == 0x00010001u);
+    }
+
+    // A 2-bar lane plays bar 2 and then wraps back to bar 1.
+    {
+        Sequencer seq;
+        const auto p = setLaneBars (16, 0x1u, NoteValue::sixteenth, 2);
+        seq.setPattern (0, p.stepMask, p.numSteps, NoteValue::sixteenth);
+        CHECK (seq.stepAt (0, 4.0) == 16);  // beat 4 = first step of bar 2
+        CHECK (seq.stepAt (0, 8.0) == 0);   // beat 8 = back to bar 1
+
+        // 120 BPM at 48 kHz: one bar = 2 s = 96000 frames. Over 4 bars the
+        // kick on step 0 of each bar fires 4 times.
+        seq.setBpm (120.0);
+        seq.setPlaying (true);
+        int hits = 0;
+        StepEvent events[64];
+        for (int block = 0; block < 4 * 96000 / 512; ++block)
+        {
+            const int n = seq.advance (48000.0, 512, events, 64);
+            for (int i = 0; i < n; ++i)
+                hits += events[i].track == 0 ? 1 : 0;
+        }
+        CHECK (hits == 4);
+    }
+
+    // A 2-bar lane doubles the export cycle.
+    {
+        const std::vector<LaneLength> lanes { { 32, NoteValue::sixteenth, true }, { 8, NoteValue::eighth, true } };
+        CHECK (patternCycle (lanes).sixteenths == 32);
+    }
+}
+
 int main()
 {
     testStepLengths();
@@ -598,6 +704,7 @@ int main()
     testClamps();
     testMidiMap();
     testPatternCycle();
+    testPatternBars();
     testRegionNormalise();
     testOneShot();
     testLoop();
