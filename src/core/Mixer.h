@@ -69,7 +69,8 @@ public:
 
     void setTarget (StereoGain g) noexcept
     {
-        if (g.left == target.left && g.right == target.right)
+        // Same target: keep any ramp in progress going rather than restarting it.
+        if (std::abs (g.left - target.left) < 1.0e-7f && std::abs (g.right - target.right) < 1.0e-7f)
             return;
 
         target = g;
