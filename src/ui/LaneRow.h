@@ -10,7 +10,8 @@
 #include <vector>
 
 // One drum-player lane: the track name, a row of step cells, the lane's note
-// value (1/4, 1/8, 1/16), its step count, and the track's volume, pan and mute.
+// value (1/4, 1/8, 1/16), its length in bars (1 or 2) or a custom step count,
+// and the track's volume, pan and mute.
 class LaneRow final : public juce::Component
 {
 public:
@@ -27,6 +28,7 @@ public:
     void setTrackName (const juce::String& name);
 
     sampler::NoteValue getNoteValue() const { return noteValue; }
+    int getBars() const; // 1 or 2, or sampler::kCustomBars
     int getNumSteps() const { return (int) steps.size(); }
     bool isStepOn (int step) const { return steps[(size_t) step]; }
     uint32_t getStepMask() const;
@@ -69,6 +71,8 @@ private:
 
     void setNumSteps (int n);
     void setNoteValue (sampler::NoteValue nv);
+    void setBars (int bars);
+    void updateBarsBox();
     void patternChanged();
     void mixChanged();
     void updateKnobCaptions (const juce::Component* leaving = nullptr);
@@ -84,7 +88,7 @@ private:
     juce::String customName;
     juce::Label nameLabel, sampleLabel;
     StepGrid grid { *this };
-    juce::ComboBox noteValueBox;
+    juce::ComboBox noteValueBox, barsBox;
     juce::TextButton muteButton { "M" };
     KnobLook knobLook; // declared before the knobs so it outlives them
     juce::Slider volumeKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
