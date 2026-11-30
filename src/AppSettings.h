@@ -11,6 +11,10 @@ class AppSettings
 public:
     AppSettings();
 
+    // The project that was open when the app last quit (invalid if none).
+    juce::File getLastProject() const;
+    void setLastProject (const juce::File& folder);
+
     // Bit depth used when recording from the audio input: 16, 24 or 32 (float).
     int getRecordBitDepth() const;
     void setRecordBitDepth (int bits);

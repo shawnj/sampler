@@ -1,0 +1,160 @@
+#include "Project.h"
+
+namespace project
+{
+namespace
+{
+const juce::String jsonName { "project.json" };
+const juce::String samplesFolderName { "samples" };
+
+juce::var regionToVar (const sampler::Region& r)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("start", r.start);
+    o->setProperty ("end", r.end);
+    o->setProperty ("loopStart", r.loopStart);
+    o->setProperty ("loopEnd", r.loopEnd);
+    o->setProperty ("loop", r.loop);
+    return juce::var (o);
+}
+
+sampler::Region varToRegion (const juce::var& v)
+{
+    sampler::Region r;
+    r.start = v.getProperty ("start", 0.0);
+    r.end = v.getProperty ("end", 0.0);
+    r.loopStart = v.getProperty ("loopStart", 0.0);
+    r.loopEnd = v.getProperty ("loopEnd", 0.0);
+    r.loop = v.getProperty ("loop", false);
+    return r;
+}
+
+sampler::NoteValue toNoteValue (int value)
+{
+    switch (value)
+    {
+        case 4: return sampler::NoteValue::quarter;
+        case 8: return sampler::NoteValue::eighth;
+        default: return sampler::NoteValue::sixteenth;
+    }
+}
+
+// Copies a sample into the project's samples folder unless it is already
+// there. Returns the path relative to the project folder.
+juce::String storeSample (const juce::File& sample, const juce::File& folder, int track, juce::String& error)
+{
+    const auto samplesFolder = folder.getChildFile (samplesFolderName);
+
+    if (sample.isAChildOf (samplesFolder))
+        return sample.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+
+    if (! sample.existsAsFile())
+    {
+        error = "Track " + juce::String (track + 1) + "'s sample is missing: " + sample.getFullPathName();
+        return {};
+    }
+
+    samplesFolder.createDirectory();
+    // Keep the original name; add a number only if two samples share one.
+    const auto target = samplesFolder.getChildFile (sample.getFileName()).getNonexistentSibling();
+
+    if (! sample.copyFileTo (target))
+    {
+        error = "Could not copy " + sample.getFileName() + " into the project.";
+        return {};
+    }
+
+    return target.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+}
+} // namespace
+
+juce::File withExtension (const juce::File& chosen)
+{
+    return chosen.hasFileExtension (extension) ? chosen : chosen.withFileExtension (extension);
+}
+
+juce::String save (const ProjectState& state, const juce::File& folder)
+{
+    if (folder.existsAsFile())
+        return folder.getFileName() + " is a file, not a project folder.";
+
+    if (const auto result = folder.createDirectory(); result.failed())
+        return "Could not create " + folder.getFullPathName() + ": " + result.getErrorMessage();
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("app", "Sampler");
+    root->setProperty ("version", formatVersion);
+    root->setProperty ("bpm", state.bpm);
+
+    juce::Array<juce::var> tracks;
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        const auto& t = state.tracks[(size_t) i];
+        auto* o = new juce::DynamicObject();
+
+        if (t.sample != juce::File())
+        {
+            juce::String error;
+            const auto relative = storeSample (t.sample, folder, i, error);
+            if (error.isNotEmpty())
+                return error;
+            o->setProperty ("sample", relative);
+        }
+
+        o->setProperty ("region", regionToVar (t.region));
+        o->setProperty ("noteValue", static_cast<int> (t.noteValue));
+        o->setProperty ("steps", t.numSteps);
+        o->setProperty ("pattern", juce::String::toHexString ((juce::int64) t.stepMask));
+        o->setProperty ("muted", t.muted);
+        tracks.add (juce::var (o));
+    }
+    root->setProperty ("tracks", tracks);
+
+    // Write to a temp file first so a failed save never leaves a half-written project.
+    const auto json = folder.getChildFile (jsonName);
+    juce::TemporaryFile temp (json);
+    if (! temp.getFile().replaceWithText (juce::JSON::toString (juce::var (root))) || ! temp.overwriteTargetFileWithTemporary())
+        return "Could not write " + json.getFullPathName() + ".";
+
+    return {};
+}
+
+juce::String load (const juce::File& folder, ProjectState& state)
+{
+    const auto json = folder.getChildFile (jsonName);
+    if (! json.existsAsFile())
+        return folder.getFileName() + " is not a Sampler project (no project.json).";
+
+    juce::var root;
+    if (const auto result = juce::JSON::parse (json.loadFileAsString(), root); result.failed())
+        return "project.json could not be read: " + result.getErrorMessage();
+
+    if ((int) root.getProperty ("version", 0) > formatVersion)
+        return "This project was saved by a newer version of Sampler.";
+
+    ProjectState loaded;
+    loaded.bpm = sampler::clampBpm ((double) root.getProperty ("bpm", 120.0));
+
+    if (const auto* tracks = root.getProperty ("tracks", {}).getArray())
+    {
+        for (int i = 0; i < sampler::kNumTracks && i < tracks->size(); ++i)
+        {
+            const auto& v = tracks->getReference (i);
+            auto& t = loaded.tracks[(size_t) i];
+
+            const auto relative = v.getProperty ("sample", {}).toString();
+            if (relative.isNotEmpty())
+                t.sample = folder.getChildFile (relative);
+
+            t.region = varToRegion (v.getProperty ("region", {}));
+            t.noteValue = toNoteValue (v.getProperty ("noteValue", 16));
+            t.numSteps = sampler::clampSteps (v.getProperty ("steps", 16));
+            t.stepMask = (uint32_t) v.getProperty ("pattern", "0").toString().getHexValue64();
+            t.muted = v.getProperty ("muted", false);
+        }
+    }
+
+    state = loaded;
+    return {};
+}
+} // namespace project

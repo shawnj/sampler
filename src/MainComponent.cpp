@@ -3,6 +3,14 @@
 #include "Timing.h"
 #include "ui/SettingsComponent.h"
 
+namespace
+{
+juce::File projectsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Sampler").getChildFile ("Projects");
+}
+} // namespace
+
 MainComponent::MainComponent()
 {
     updateMidiMap (settings.getMidiMap());
@@ -10,6 +18,7 @@ MainComponent::MainComponent()
     // Transport
     transport.onSettings = [this] { openSettings(); };
     transport.onLoad = [this] { loadSample(); };
+    transport.onProject = [this] (juce::Component& button) { showProjectMenu (button); };
     transport.onPlayStateChanged = [this] (bool shouldPlay)
     {
         sequencer.setPlaying (shouldPlay);
@@ -73,8 +82,14 @@ MainComponent::MainComponent()
     deviceManager.addMidiInputDeviceCallback ({}, this); // all enabled MIDI inputs
     deviceManager.addChangeListener (this);
 
+    setWantsKeyboardFocus (true);
     setSize (1100, 720);
     startTimerHz (30);
+
+    // Reopen the project from last time, if it still exists.
+    if (const auto last = settings.getLastProject(); last.isDirectory())
+        if (applyProject (last).isNotEmpty())
+            resetTracks();
 }
 
 MainComponent::~MainComponent()
@@ -299,13 +314,259 @@ void MainComponent::loadIntoTrack (int track, const juce::File& file)
         return;
     }
 
+    trackFiles[(size_t) track] = file;
     lanes[(size_t) track]->setSampleName (file.getFileNameWithoutExtension());
     selectTrack (track);
     loopEditor.sampleChanged();
 }
 
+// ---------------------------------------------------------------------------
+// Projects
+
+bool MainComponent::hasContent() const
+{
+    for (const auto& f : trackFiles)
+        if (f != juce::File())
+            return true;
+    return false;
+}
+
+void MainComponent::showProjectMenu (juce::Component& button)
+{
+    juce::PopupMenu menu;
+    menu.addItem ("New Project", [this] { newProject(); });
+    menu.addItem ("Open Project...", [this] { openProject(); });
+    menu.addSeparator();
+    menu.addItem ("Save Project", [this] { saveProject (false); });
+    menu.addItem ("Save Project As...", [this] { saveProject (true); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button));
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    const auto cmd = juce::ModifierKeys::commandModifier;
+
+    if (key == juce::KeyPress ('s', cmd | juce::ModifierKeys::shiftModifier, 0)) { saveProject (true); return true; }
+    if (key == juce::KeyPress ('s', cmd, 0)) { saveProject (false); return true; }
+    if (key == juce::KeyPress ('o', cmd, 0)) { openProject(); return true; }
+    if (key == juce::KeyPress ('n', cmd, 0)) { newProject(); return true; }
+    if (key == juce::KeyPress::spaceKey)
+    {
+        transport.togglePlay();
+        return true;
+    }
+    return false;
+}
+
+void MainComponent::parentHierarchyChanged()
+{
+    updateWindowTitle();
+}
+
+void MainComponent::updateWindowTitle()
+{
+    if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
+        window->setName (projectFolder == juce::File()
+                             ? juce::String ("Sampler")
+                             : projectFolder.getFileNameWithoutExtension() + " - Sampler");
+}
+
+void MainComponent::resetTracks()
+{
+    transport.setPlaying (false);
+    sequencer.setPlaying (false);
+    engine.stopAll();
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        engine.clearTrack (i);
+        trackFiles[(size_t) i] = juce::File();
+        lanes[(size_t) i]->setSampleName ({});
+        lanes[(size_t) i]->setState (sampler::NoteValue::sixteenth, 16, 0, false);
+    }
+
+    transport.setBpm (120.0);
+    sequencer.setBpm (120.0);
+    projectFolder = juce::File();
+    selectTrack (0);
+    loopEditor.sampleChanged();
+    updateWindowTitle();
+}
+
+void MainComponent::newProject()
+{
+    if (! hasContent())
+    {
+        resetTracks();
+        settings.setLastProject ({});
+        return;
+    }
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                             .withTitle ("New project")
+                             .withMessage ("Clear all tracks and patterns? Anything not saved will be lost.")
+                             .withButton ("Clear", 1)
+                             .withButton ("Cancel", 0)
+                             .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<MainComponent> (this)] (int result)
+    {
+        if (result == 1 && safe != nullptr)
+        {
+            safe->resetTracks();
+            safe->settings.setLastProject ({});
+        }
+    });
+}
+
+ProjectState MainComponent::captureProject() const
+{
+    ProjectState state;
+    state.bpm = transport.getBpm();
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        auto& t = state.tracks[(size_t) i];
+        const auto& lane = *lanes[(size_t) i];
+
+        if (engine.getSample (i) != nullptr)
+        {
+            t.sample = trackFiles[(size_t) i];
+            t.region = engine.getRegion (i);
+        }
+
+        t.noteValue = lane.getNoteValue();
+        t.numSteps = lane.getNumSteps();
+        t.stepMask = lane.getStepMask();
+        t.muted = lane.isMuted();
+    }
+
+    return state;
+}
+
+juce::String MainComponent::applyProject (const juce::File& folder)
+{
+    ProjectState state;
+    if (const auto error = project::load (folder, state); error.isNotEmpty())
+        return error;
+
+    resetTracks();
+    juce::StringArray problems;
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        const auto& t = state.tracks[(size_t) i];
+        lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted);
+
+        if (t.sample == juce::File())
+            continue;
+
+        if (const auto error = engine.loadFile (i, t.sample); error.isNotEmpty())
+        {
+            problems.add ("Track " + juce::String (i + 1) + ": " + error);
+            continue;
+        }
+
+        engine.setRegion (i, t.region);
+        engine.setLooping (i, t.region.loop);
+        trackFiles[(size_t) i] = t.sample;
+        lanes[(size_t) i]->setSampleName (t.sample.getFileNameWithoutExtension());
+    }
+
+    transport.setBpm (state.bpm);
+    sequencer.setBpm (state.bpm);
+    projectFolder = folder;
+    settings.setLastProject (folder);
+    selectTrack (0);
+    loopEditor.sampleChanged();
+    updateWindowTitle();
+
+    if (! problems.isEmpty())
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Some samples could not be loaded",
+                                                problems.joinIntoString ("\n"), {}, this);
+    return {};
+}
+
+void MainComponent::openProject()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Open a Sampler project", projectsFolder(), "*.sampler");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories
+                                  | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  auto folder = chooser.getResult();
+                                  if (folder == juce::File())
+                                      return;
+
+                                  // Picking project.json inside the folder works too.
+                                  if (folder.existsAsFile())
+                                      folder = folder.getParentDirectory();
+
+                                  if (const auto error = applyProject (folder); error.isNotEmpty())
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                                              "Could not open project", error, {}, this);
+                              });
+}
+
+void MainComponent::saveProject (bool chooseLocation)
+{
+    auto writeTo = [this] (const juce::File& folder)
+    {
+        if (const auto error = project::save (captureProject(), folder); error.isNotEmpty())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not save project",
+                                                    error, {}, this);
+            return;
+        }
+
+        // Point the tracks at the copies inside the project, so later saves
+        // do not copy them again.
+        ProjectState saved;
+        if (project::load (folder, saved).isEmpty())
+            for (int i = 0; i < sampler::kNumTracks; ++i)
+                if (saved.tracks[(size_t) i].sample != juce::File())
+                    trackFiles[(size_t) i] = saved.tracks[(size_t) i].sample;
+
+        projectFolder = folder;
+        settings.setLastProject (folder);
+        updateWindowTitle();
+    };
+
+    if (! chooseLocation && projectFolder != juce::File())
+    {
+        writeTo (projectFolder);
+        return;
+    }
+
+    const auto suggested = projectFolder != juce::File() ? projectFolder : projectsFolder().getChildFile ("Untitled.sampler");
+    projectsFolder().createDirectory();
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Save Sampler project", suggested, "*.sampler");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [writeTo] (const juce::FileChooser& chooser)
+                              {
+                                  const auto chosen = chooser.getResult();
+                                  if (chosen != juce::File())
+                                      writeTo (project::withExtension (chosen));
+                              });
+}
+
 void MainComponent::loadFilesIntoTracks (const juce::StringArray& files)
 {
+    // A .sampler project folder opens the project instead.
+    for (const auto& f : files)
+    {
+        const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (f.unquoted()));
+        if (file.isDirectory() && file.hasFileExtension (project::extension))
+        {
+            if (const auto error = applyProject (file); error.isNotEmpty())
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not open project",
+                                                        error, {}, this);
+            return;
+        }
+    }
+
     int track = 0;
     for (const auto& f : files)
     {

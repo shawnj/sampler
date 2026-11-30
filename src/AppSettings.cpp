@@ -25,6 +25,18 @@ juce::PropertiesFile& AppSettings::props() const
     return *appProperties.getUserSettings();
 }
 
+juce::File AppSettings::getLastProject() const
+{
+    const auto path = props().getValue ("lastProject");
+    return path.isNotEmpty() ? juce::File (path) : juce::File();
+}
+
+void AppSettings::setLastProject (const juce::File& folder)
+{
+    props().setValue ("lastProject", folder == juce::File() ? juce::String() : folder.getFullPathName());
+    props().saveIfNeeded();
+}
+
 int AppSettings::getRecordBitDepth() const
 {
     const auto bits = props().getIntValue (recordBitDepthKey.toString(), 24);

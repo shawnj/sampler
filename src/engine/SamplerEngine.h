@@ -40,6 +40,7 @@ public:
     juce::String loadFile (int track, const juce::File& file);
 
     std::shared_ptr<const SampleData> getSample (int track) const;
+    void clearTrack (int track);
 
     sampler::Region getRegion (int track) const;
     void setRegion (int track, sampler::Region region);

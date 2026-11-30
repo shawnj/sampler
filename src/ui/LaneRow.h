@@ -23,6 +23,10 @@ public:
     int getNumSteps() const { return (int) steps.size(); }
     bool isStepOn (int step) const { return steps[(size_t) step]; }
     uint32_t getStepMask() const;
+    bool isMuted() const { return muteButton.getToggleState(); }
+
+    // Replaces the whole lane (used when opening a project).
+    void setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted);
 
     void paint (juce::Graphics& g) override;
     void resized() override;

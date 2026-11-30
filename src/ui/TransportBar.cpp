@@ -8,6 +8,9 @@ TransportBar::TransportBar()
 {
     settingsButton.onClick = [this] { if (onSettings) onSettings(); };
     loadButton.onClick = [this] { if (onLoad) onLoad(); };
+    loadButton.setTooltip ("Load a WAV or AIFF file into the selected track");
+    projectButton.onClick = [this] { if (onProject) onProject (projectButton); };
+    projectButton.setTooltip ("New, open and save projects");
 
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2e9e5b));
@@ -30,7 +33,7 @@ TransportBar::TransportBar()
     recordButton.setTooltip ("Record from the audio input into the selected track. Click again to stop.");
     recordButton.onClick = [this] { if (onRecordChanged) onRecordChanged (recordButton.getToggleState()); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &settingsButton, &loadButton, &playButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &settingsButton, &projectButton, &loadButton, &playButton,
                                                               &bpmLabel, &bpmSlider, &recordButton, &meter })
         addAndMakeVisible (c);
 }
@@ -38,6 +41,17 @@ TransportBar::TransportBar()
 void TransportBar::setBpm (double bpm)
 {
     bpmSlider.setValue (sampler::clampBpm (bpm), juce::dontSendNotification);
+}
+
+void TransportBar::setPlaying (bool shouldPlay)
+{
+    playButton.setToggleState (shouldPlay, juce::dontSendNotification);
+    playButton.setButtonText (shouldPlay ? "Stop" : "Play");
+}
+
+void TransportBar::togglePlay()
+{
+    playButton.triggerClick();
 }
 
 void TransportBar::setRecording (bool recording, double seconds)
@@ -70,6 +84,8 @@ void TransportBar::resized()
     auto area = getLocalBounds().reduced (8, 6);
 
     settingsButton.setBounds (area.removeFromLeft (90));
+    area.removeFromLeft (6);
+    projectButton.setBounds (area.removeFromLeft (80));
     area.removeFromLeft (6);
     loadButton.setBounds (area.removeFromLeft (70));
 

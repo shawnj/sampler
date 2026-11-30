@@ -55,6 +55,19 @@ juce::String SamplerEngine::loadFile (int track, const juce::File& file)
     return {};
 }
 
+void SamplerEngine::clearTrack (int track)
+{
+    std::shared_ptr<const SampleData> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        auto& t = tracks[(size_t) track];
+        old = std::move (t.sample);
+        t.voice.kill();
+        t.loop = false;
+        t.playPosition = -1.0;
+    }
+}
+
 std::shared_ptr<const SampleData> SamplerEngine::getSample (int track) const
 {
     const juce::SpinLock::ScopedLockType sl (lock);

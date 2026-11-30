@@ -19,8 +19,8 @@ Planned for 1.0:
 | v0.1 | App shell, Settings window, MIDI input, lane editor with playheads, CI | Done |
 | v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | Done |
 | v0.3 | Sequencer playback of the lanes, per-lane mute | Done |
-| v0.4 | Recording from audio input | In review |
-| v0.5 | Save/load projects, release DMG | Planned |
+| v0.4 | Recording from audio input | Done |
+| v0.5 | Save/open projects, reopen last project | In review |
 
 ## Using it
 
@@ -30,6 +30,8 @@ Planned for 1.0:
 - **Play:** click **Preview**, or play the track's MIDI note (36 to 39 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
 - **Program a beat:** click steps in a lane to turn them on, or drag across steps to paint several. Set each lane's note value (4ths, 8ths, 16ths) and step count, then press **Play**. Lanes with different lengths cycle independently, so a 3-step lane against a 16-step lane gives a polyrhythm. **M** mutes a lane.
 - **Record:** choose your input device and channels, sample rate and bit depth in **Settings**, select a track, and click **Rec**. The button shows the elapsed time. Click it again to stop, and the take loads into that track, ready to trim and loop. Takes are saved as WAV files in `~/Music/Sampler/Recordings` (Settings has a **Show in Finder** button). The first time you record, macOS asks for microphone access.
+- **Projects:** use **Project** > New, Open, Save or Save As, or press Cmd+N, Cmd+O, Cmd+S or Cmd+Shift+S. A project is a `Name.sampler` folder (by default in `~/Music/Sampler/Projects`) holding `project.json` and copies of its samples. Copying the folder to another Mac takes everything with it. It saves samples, Start/End and loop markers, loop mode, lane patterns, note values, step counts, mutes and BPM. The last project reopens when you start the app.
+- **Play/Stop:** press Space.
 - **Tempo:** change the BPM at any time; lanes stay in sync.
 - **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to four files into Tracks 1 to 4.
 
@@ -76,7 +78,8 @@ To use a local JUCE checkout instead of downloading one, add `-DJUCE_SOURCE_DIR=
 src/core/    Engine code with no JUCE dependency (timing, MIDI mapping), unit tested
 src/ui/      Transport bar, loop editor, lanes, Settings window
 src/         App entry point, main window, persistent settings
-tests/       Unit tests for src/core, plus a recorder round-trip test (WAV at 16/24/32-bit)
+tests/       Unit tests for src/core, a recorder round-trip test (WAV at 16/24/32-bit), and project save/load tests
+src/project/ Project save/load (.sampler folders)
 .github/     CI: build, test and package a DMG on macos-15
 ```
 
