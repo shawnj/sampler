@@ -11,15 +11,23 @@ Recorder::~Recorder()
     writerThread.stopThread (2000);
 }
 
-juce::File Recorder::getRecordingsFolder()
+juce::File Recorder::getDefaultRecordingsFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Sampler").getChildFile ("Recordings");
 }
 
-juce::File Recorder::makeRecordingFile (int trackIndex)
+juce::File Recorder::resolveRecordingsFolder (const juce::String& savedPath)
+{
+    if (savedPath.isNotEmpty() && juce::File::isAbsolutePath (savedPath) && juce::File (savedPath).isDirectory())
+        return juce::File (savedPath);
+
+    return getDefaultRecordingsFolder();
+}
+
+juce::File Recorder::makeRecordingFile (const juce::File& folder, int trackIndex)
 {
     const auto stamp = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S");
-    return getRecordingsFolder()
+    return folder
         .getChildFile ("Track " + juce::String (trackIndex + 1) + " " + stamp + ".wav")
         .getNonexistentSibling();
 }

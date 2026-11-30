@@ -27,9 +27,17 @@ public:
     double getSecondsRecorded() const;
     bool hasDroppedSamples() const { return dropped.load(); }
 
-    // Where new recordings go: ~/Music/Sampler/Recordings
-    static juce::File getRecordingsFolder();
-    static juce::File makeRecordingFile (int trackIndex);
+    // Where recordings go unless the user picks another folder in Settings:
+    // ~/Music/Sampler/Recordings
+    static juce::File getDefaultRecordingsFolder();
+
+    // The folder to record into, given the path saved in settings. Falls back
+    // to the default when the saved path is empty, not absolute, or not an
+    // existing folder (for example an external drive that is unplugged).
+    static juce::File resolveRecordingsFolder (const juce::String& savedPath);
+
+    // A new, unused file name in folder, such as "Track 3 2026-11-30 14.05.09.wav".
+    static juce::File makeRecordingFile (const juce::File& folder, int trackIndex);
 
     // --- Audio thread -------------------------------------------------------
 

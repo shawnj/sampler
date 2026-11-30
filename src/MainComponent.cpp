@@ -158,7 +158,7 @@ void MainComponent::startRecording()
     const double rate = device != nullptr ? device->getCurrentSampleRate() : 0.0;
 
     recordingTrack = selectedTrack;
-    const auto error = recorder.start (Recorder::makeRecordingFile (recordingTrack), rate,
+    const auto error = recorder.start (Recorder::makeRecordingFile (settings.getRecordingsFolder(), recordingTrack), rate,
                                        juce::jmin (2, inputs), settings.getRecordBitDepth());
     if (error.isNotEmpty())
     {
