@@ -29,6 +29,27 @@ sampler::Region varToRegion (const juce::var& v)
     return r;
 }
 
+// Filter types are saved by name so project.json stays readable.
+juce::String filterTypeName (sampler::FilterType type)
+{
+    switch (type)
+    {
+        case sampler::FilterType::lowPass: return "lowpass";
+        case sampler::FilterType::highPass: return "highpass";
+        case sampler::FilterType::bandPass: return "bandpass";
+        case sampler::FilterType::off: break;
+    }
+    return "off";
+}
+
+sampler::FilterType filterTypeFromName (const juce::String& name)
+{
+    if (name == "lowpass") return sampler::FilterType::lowPass;
+    if (name == "highpass") return sampler::FilterType::highPass;
+    if (name == "bandpass") return sampler::FilterType::bandPass;
+    return sampler::FilterType::off;
+}
+
 sampler::NoteValue toNoteValue (int value)
 {
     switch (value)
@@ -108,6 +129,11 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("muted", t.muted);
         o->setProperty ("volumeDb", t.volumeDb);
         o->setProperty ("pan", t.pan);
+        o->setProperty ("pitchSemitones", t.pitchSemitones);
+        o->setProperty ("pitchCents", t.pitchCents);
+        o->setProperty ("filterType", filterTypeName (t.filterType));
+        o->setProperty ("filterCutoffHz", t.filterCutoff);
+        o->setProperty ("filterResonance", t.filterResonance);
         tracks.add (juce::var (o));
     }
     root->setProperty ("tracks", tracks);
@@ -155,6 +181,11 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.muted = v.getProperty ("muted", false);
             t.volumeDb = sampler::clampVolumeDb ((float) v.getProperty ("volumeDb", sampler::kDefaultVolumeDb));
             t.pan = sampler::clampPan ((float) v.getProperty ("pan", 0.0f));
+            t.pitchSemitones = sampler::clampSemitones ((float) v.getProperty ("pitchSemitones", 0.0f));
+            t.pitchCents = sampler::clampCents ((float) v.getProperty ("pitchCents", 0.0f));
+            t.filterType = filterTypeFromName (v.getProperty ("filterType", "off").toString());
+            t.filterCutoff = sampler::clampCutoff ((float) v.getProperty ("filterCutoffHz", sampler::kDefaultCutoffHz));
+            t.filterResonance = sampler::clampResonance ((float) v.getProperty ("filterResonance", sampler::kDefaultResonance));
         }
     }
 

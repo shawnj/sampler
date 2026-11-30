@@ -112,6 +112,27 @@ void SamplerEngine::setPan (int track, float pan)
         tracks[(size_t) track].pan = sampler::clampPan (pan);
 }
 
+void SamplerEngine::setPitch (int track, float semitones, float cents)
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return;
+
+    auto& t = tracks[(size_t) track];
+    t.pitchSemitones = sampler::clampSemitones (semitones);
+    t.pitchCents = sampler::clampCents (cents);
+}
+
+void SamplerEngine::setFilter (int track, sampler::FilterType type, float cutoffHz, float resonance)
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return;
+
+    auto& t = tracks[(size_t) track];
+    t.filterType = (int) sampler::toFilterType ((int) type);
+    t.filterCutoff = sampler::clampCutoff (cutoffHz);
+    t.filterResonance = sampler::clampResonance (resonance);
+}
+
 void SamplerEngine::trigger (int track, float velocity)
 {
     if (track < 0 || track >= sampler::kNumTracks)
@@ -141,6 +162,8 @@ void SamplerEngine::prepare (double outputSampleRate)
     {
         t.mix.setTarget (sampler::trackGains (t.volumeDb.load(), t.pan.load()));
         t.mix.prepare (outputRate.load());
+        t.filter.setParameters ((sampler::FilterType) t.filterType.load(), t.filterCutoff.load(), t.filterResonance.load());
+        t.filter.prepare (outputRate.load());
     }
 }
 
@@ -169,10 +192,19 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
 
         const sampler::Region region { t.start.load(), t.end.load(), t.loopStart.load(), t.loopEnd.load(), t.loop.load() };
         const unsigned bit = 1u << (unsigned) i;
+        const double increment = sample->sampleRate / rate
+                               * sampler::pitchRatio (t.pitchSemitones.load(), t.pitchCents.load());
+        t.voice.setIncrement (increment);
 
         t.mix.setTarget (sampler::trackGains (t.volumeDb.load(), t.pan.load()));
+        t.filter.setParameters ((sampler::FilterType) t.filterType.load(), t.filterCutoff.load(), t.filterResonance.load());
         if (! t.voice.isActive())
-            t.mix.snap(); // nothing playing, so jump; ramps only matter while sounding
+        {
+            // Nothing playing, so jump; ramps only matter while sounding.
+            t.mix.snap();
+            t.filter.snap();
+            t.filter.reset();
+        }
 
         if (stopEverything)
             t.voice.stop();
@@ -181,7 +213,7 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         {
             // Velocity curve: gentle square law, so soft hits are still audible.
             const float v = pendingVelocity[(size_t) i].load();
-            t.voice.trigger (region, sample->sampleRate / rate, v * v * 0.5f + v * 0.5f);
+            t.voice.trigger (region, increment, v * v * 0.5f + v * 0.5f);
         }
         else if ((releases & bit) != 0 && region.loop)
         {
@@ -189,7 +221,6 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         }
 
         // Render in segments, retriggering at each sequencer step for this track.
-        const double increment = sample->sampleRate / rate;
         int cursor = 0;
 
         auto renderUntil = [&] (int frame)
@@ -203,7 +234,7 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
 
             t.voice.render (sample->buffer.getArrayOfReadPointers(), sample->buffer.getNumChannels(),
                             sample->getLength(), segment, juce::jmin (2, numOutputs), frame - cursor, region,
-                            &t.mix);
+                            &t.mix, &t.filter);
             cursor = frame;
         };
 
@@ -219,7 +250,11 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         renderUntil (numFrames);
 
         if (! t.voice.isActive())
+        {
             t.mix.snap();
+            t.filter.snap();
+            t.filter.reset();
+        }
 
         t.playPosition.store (t.voice.isActive() ? t.voice.getPosition() : -1.0);
     }

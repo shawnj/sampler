@@ -39,6 +39,13 @@ static void testRoundTrip()
     state.tracks[2] = { loop, { 0.0, 88200.0, 22050.0, 66150.0, true }, sampler::NoteValue::sixteenth, 32, 0x80000001u, true, -12.5f, 0.75f };
     state.tracks[3].volumeDb = sampler::kMinVolumeDb; // silent
     state.tracks[3].pan = -1.0f;
+    state.tracks[2].pitchSemitones = -7.0f;
+    state.tracks[2].pitchCents = 12.5f;
+    state.tracks[2].filterType = sampler::FilterType::bandPass;
+    state.tracks[2].filterCutoff = 2500.0f;
+    state.tracks[2].filterResonance = 0.4f;
+    state.tracks[3].pitchSemitones = 24.0f;
+    state.tracks[3].filterType = sampler::FilterType::highPass;
 
     const auto folder = project::withExtension (scratch.getChildFile ("My Beat"));
     CHECK (folder.getFileName() == "My Beat.sampler");
@@ -84,6 +91,19 @@ static void testRoundTrip()
     CHECK (std::abs (t2.pan - 0.75f) < 1e-4f);
     CHECK (juce::approximatelyEqual (back.tracks[3].volumeDb, sampler::kMinVolumeDb));
     CHECK (juce::approximatelyEqual (back.tracks[3].pan, -1.0f));
+
+    // Pitch and filter.
+    CHECK (juce::approximatelyEqual (t0.pitchSemitones, 0.0f));
+    CHECK (juce::approximatelyEqual (t0.pitchCents, 0.0f));
+    CHECK (t0.filterType == sampler::FilterType::off);
+    CHECK (juce::approximatelyEqual (t2.pitchSemitones, -7.0f));
+    CHECK (std::abs (t2.pitchCents - 12.5f) < 1e-4f);
+    CHECK (t2.filterType == sampler::FilterType::bandPass);
+    CHECK (std::abs (t2.filterCutoff - 2500.0f) < 1e-2f);
+    CHECK (std::abs (t2.filterResonance - 0.4f) < 1e-4f);
+    CHECK (juce::approximatelyEqual (back.tracks[3].pitchSemitones, 24.0f));
+    CHECK (back.tracks[3].filterType == sampler::FilterType::highPass);
+    CHECK (juce::approximatelyEqual (back.tracks[3].filterCutoff, sampler::kDefaultCutoffHz));
 
     // Saving again over itself does not duplicate samples already inside.
     CHECK (project::save (back, folder).isEmpty());
@@ -139,11 +159,36 @@ static void testErrors()
     CHECK (juce::approximatelyEqual (state.tracks[0].pan, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[1].volumeDb, 0.0f));
 
+    // ...and with no pitch change and the filter off.
+    state.tracks[0].pitchSemitones = 5.0f;
+    state.tracks[0].filterType = sampler::FilterType::lowPass;
+    state.tracks[0].filterCutoff = 300.0f;
+    CHECK (project::load (old, state).isEmpty());
+    CHECK (juce::approximatelyEqual (state.tracks[0].pitchSemitones, 0.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[0].pitchCents, 0.0f));
+    CHECK (state.tracks[0].filterType == sampler::FilterType::off);
+    CHECK (juce::approximatelyEqual (state.tracks[0].filterCutoff, sampler::kDefaultCutoffHz));
+    CHECK (juce::approximatelyEqual (state.tracks[0].filterResonance, sampler::kDefaultResonance));
+
     // Out-of-range volume and pan are clamped.
     odd.getChildFile ("project.json").replaceWithText (R"({"version":1,"tracks":[{"volumeDb":40,"pan":-3}]})");
     CHECK (project::load (odd, state).isEmpty());
     CHECK (juce::approximatelyEqual (state.tracks[0].volumeDb, sampler::kMaxVolumeDb));
     CHECK (juce::approximatelyEqual (state.tracks[0].pan, -1.0f));
+
+    // Out-of-range pitch and filter values are clamped; unknown filter types are off.
+    odd.getChildFile ("project.json").replaceWithText (
+        R"({"version":1,"tracks":[{"pitchSemitones":99,"pitchCents":-500,"filterType":"comb","filterCutoffHz":1,"filterResonance":7},)"
+        R"({"pitchSemitones":-99,"filterType":"lowpass","filterCutoffHz":99999}]})");
+    CHECK (project::load (odd, state).isEmpty());
+    CHECK (juce::approximatelyEqual (state.tracks[0].pitchSemitones, 24.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[0].pitchCents, -100.0f));
+    CHECK (state.tracks[0].filterType == sampler::FilterType::off);
+    CHECK (juce::approximatelyEqual (state.tracks[0].filterCutoff, sampler::kMinCutoffHz));
+    CHECK (juce::approximatelyEqual (state.tracks[0].filterResonance, 1.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[1].pitchSemitones, -24.0f));
+    CHECK (state.tracks[1].filterType == sampler::FilterType::lowPass);
+    CHECK (juce::approximatelyEqual (state.tracks[1].filterCutoff, sampler::kMaxCutoffHz));
 
     scratch.deleteRecursively();
 }
