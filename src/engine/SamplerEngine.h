@@ -24,7 +24,7 @@ struct SampleData
     double getLengthSeconds() const noexcept { return (double) getLength() / sampleRate; }
 };
 
-// The four sample tracks and their voices.
+// The six sample tracks and their voices.
 //
 // Threads: the message thread loads samples and edits markers; the MIDI
 // thread queues triggers; the audio thread renders. Samples are swapped under
@@ -40,6 +40,12 @@ public:
     // Loads a WAV or AIFF file into a track. Returns an error message, or an
     // empty string on success. Markers reset to the whole file.
     juce::String loadFile (int track, const juce::File& file);
+
+    // Puts an already loaded sample into a track (shared, not copied), with
+    // markers reset to the whole sample. Used by the offline exporter, which
+    // renders with its own engine on a worker thread; any thread that is not
+    // the audio thread may call it.
+    void setSample (int track, std::shared_ptr<const SampleData> sample);
 
     std::shared_ptr<const SampleData> getSample (int track) const;
     void clearTrack (int track);

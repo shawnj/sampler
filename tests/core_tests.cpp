@@ -1,6 +1,7 @@
 // Minimal self-contained tests for the engine core (no test framework needed).
 
 #include "MidiMap.h"
+#include "PatternLength.h"
 #include "Mixer.h"
 #include "Timing.h"
 #include "Sequencer.h"
@@ -69,12 +70,52 @@ static void testClamps()
     CHECK (near (clampBpm (999.0), 300.0));
 }
 
+static void testPatternCycle()
+{
+    CHECK (laneSixteenths (16, NoteValue::sixteenth) == 16);
+    CHECK (laneSixteenths (3, NoteValue::quarter) == 12);
+    CHECK (laneSixteenths (5, NoteValue::eighth) == 10);
+    CHECK (laneSixteenths (0, NoteValue::eighth) == 2); // clamped to one step
+
+    // 16 sixteenths against 3 quarters: back in line after 48 sixteenths (3 bars).
+    std::vector<LaneLength> lanes { { 16, NoteValue::sixteenth, true }, { 3, NoteValue::quarter, true } };
+    CHECK (patternCycle (lanes).sixteenths == 48);
+    CHECK (! patternCycle (lanes).capped);
+
+    // Lanes that do not count are ignored.
+    lanes.push_back ({ 7, NoteValue::sixteenth, false });
+    CHECK (patternCycle (lanes).sixteenths == 48);
+
+    // A single short lane is its own cycle, even under a bar.
+    CHECK (patternCycle (std::vector<LaneLength> { { 6, NoteValue::sixteenth, true } }).sixteenths == 6);
+
+    // Nothing counts: one bar.
+    CHECK (patternCycle (std::vector<LaneLength> {}).sixteenths == 16);
+    CHECK (patternCycle (std::vector<LaneLength> { { 5, NoteValue::eighth, false } }).sixteenths == 16);
+
+    // Coprime lengths run past the limit and are capped at 64 bars.
+    std::vector<LaneLength> wild { { 31, NoteValue::sixteenth, true }, { 29, NoteValue::sixteenth, true },
+                                   { 27, NoteValue::sixteenth, true } };
+    CHECK (patternCycle (wild).sixteenths == kMaxExportSixteenths);
+    CHECK (patternCycle (wild).capped);
+
+    CHECK (clampExportBars (0) == 1);
+    CHECK (clampExportBars (65) == 64);
+
+    // 1 bar at 120 BPM is 2 s; frames line up with the sequencer grid.
+    CHECK (sixteenthsToFrames (16, 120.0, 48000.0) == 96000);
+    CHECK (sixteenthsToFrames (48, 133.0, 44100.0) == stepStartSample (12, 133.0, NoteValue::quarter, 44100.0));
+}
+
 static void testMidiMap()
 {
     MidiMap map;
     CHECK (map.trackForNote (36, 1) == 0);
     CHECK (map.trackForNote (39, 10) == 3);
-    CHECK (map.trackForNote (40, 1) == -1);
+    CHECK (map.trackForNote (40, 1) == 4);
+    CHECK (map.trackForNote (41, 1) == 5);
+    CHECK (map.trackForNote (42, 1) == -1);
+    CHECK (map.trackForNote (35, 1) == -1);
 
     map.channel = 10;
     CHECK (map.trackForNote (36, 1) == -1);
@@ -556,6 +597,7 @@ int main()
     testLanesStayAligned();
     testClamps();
     testMidiMap();
+    testPatternCycle();
     testRegionNormalise();
     testOneShot();
     testLoop();

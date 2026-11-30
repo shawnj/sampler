@@ -4,7 +4,7 @@
 
 #include <functional>
 
-// Top menu row: Settings and Load on the left, then transport controls
+// Top menu row: Settings, Project, Load and Export on the left, then transport controls
 // (Play/Stop, BPM, Record) and an input level meter.
 class TransportBar final : public juce::Component
 {
@@ -29,6 +29,7 @@ public:
 
     std::function<void()> onSettings;
     std::function<void()> onLoad;
+    std::function<void()> onExport;
     std::function<void (juce::Component& button)> onProject;
     std::function<void (bool playing)> onPlayStateChanged;
     std::function<void (double bpm)> onBpmChanged;
@@ -48,6 +49,7 @@ private:
     juce::TextButton settingsButton { "Settings" };
     juce::TextButton projectButton { "Project" };
     juce::TextButton loadButton { "Load" };
+    juce::TextButton exportButton { "Export" };
     juce::TextButton playButton { "Play" };
     juce::Label bpmLabel { {}, "BPM" };
     juce::Slider bpmSlider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };

@@ -6,13 +6,13 @@
 namespace sampler
 {
 
-constexpr int kNumTracks = 4;
+constexpr int kNumTracks = 6;
 
-// Which MIDI note triggers each track. Defaults to 36-39 (C1 to D#1), the
+// Which MIDI note triggers each track. Defaults to 36-41 (C1 to F1), the
 // usual drum pad range. channel 0 means "any channel", otherwise 1-16.
 struct MidiMap
 {
-    std::array<int, kNumTracks> notes { 36, 37, 38, 39 };
+    std::array<int, kNumTracks> notes { 36, 37, 38, 39, 40, 41 };
     int channel = 0;
 
     // Returns the track index for a note-on, or -1 if no track uses it.

@@ -205,10 +205,94 @@ static void testErrors()
     scratch.deleteRecursively();
 }
 
+// Tracks 5 and 6 save and load like the others.
+static void testSixTracks()
+{
+    static_assert (sampler::kNumTracks == 6);
+
+    const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("sampler-six-test-" + juce::String (juce::Random::getSystemRandom().nextInt64()));
+    scratch.createDirectory();
+
+    ProjectState state;
+    auto& five = state.tracks[4];
+    five.sample = makeFakeSample (scratch, "clap.wav");
+    five.region = { 0.0, 500.0, 0.0, 500.0, false };
+    five.noteValue = sampler::NoteValue::eighth;
+    five.numSteps = 8;
+    five.stepMask = 0b10101010u;
+    five.volumeDb = -3.0f;
+    five.pan = 0.5f;
+    state.tracks[5].name = "Hat";
+    state.tracks[5].stepMask = 0xFFFFu;
+    state.tracks[5].muted = true;
+
+    const auto folder = scratch.getChildFile ("Six.sampler");
+    CHECK (project::save (state, folder).isEmpty());
+
+    ProjectState back;
+    CHECK (project::load (folder, back).isEmpty());
+    CHECK (back.tracks[4].sample.existsAsFile());
+    CHECK (back.tracks[4].sample.getFileName() == "clap.wav");
+    CHECK (back.tracks[4].noteValue == sampler::NoteValue::eighth);
+    CHECK (back.tracks[4].numSteps == 8);
+    CHECK (back.tracks[4].stepMask == 0b10101010u);
+    CHECK (std::abs (back.tracks[4].volumeDb - -3.0f) < 1e-4f);
+    CHECK (std::abs (back.tracks[4].pan - 0.5f) < 1e-4f);
+    CHECK (back.tracks[5].name == "Hat");
+    CHECK (back.tracks[5].stepMask == 0xFFFFu);
+    CHECK (back.tracks[5].muted);
+    CHECK (project::displayTrackName (4, back.tracks[4].name) == "Track 5");
+
+    scratch.deleteRecursively();
+}
+
+// A project saved when there were only four tracks loads with Tracks 5 and 6 empty.
+static void testOldFourTrackProject()
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("sampler-old-" + juce::String (juce::Random::getSystemRandom().nextInt64()) + ".sampler");
+    folder.createDirectory();
+    folder.getChildFile ("project.json").replaceWithText (R"({
+      "app": "Sampler", "version": 1, "bpm": 100.0,
+      "tracks": [
+        { "noteValue": 16, "steps": 16, "pattern": "1111", "muted": false, "name": "Kick" },
+        { "noteValue": 8, "steps": 8, "pattern": "0", "muted": false },
+        { "noteValue": 16, "steps": 16, "pattern": "0", "muted": true },
+        { "noteValue": 4, "steps": 4, "pattern": "f", "muted": false, "volumeDb": -6.0 }
+      ]
+    })");
+
+    ProjectState back;
+    back.tracks[5].name = "stale"; // load must replace everything
+    CHECK (project::load (folder, back).isEmpty());
+    CHECK (juce::approximatelyEqual (back.bpm, 100.0));
+    CHECK (back.tracks[0].name == "Kick");
+    CHECK (back.tracks[0].stepMask == 0x1111u);
+    CHECK (back.tracks[3].noteValue == sampler::NoteValue::quarter);
+    CHECK (juce::approximatelyEqual (back.tracks[3].volumeDb, -6.0f));
+
+    for (int i = 4; i < sampler::kNumTracks; ++i)
+    {
+        const auto& t = back.tracks[(size_t) i];
+        CHECK (t.sample == juce::File());
+        CHECK (t.stepMask == 0u);
+        CHECK (t.numSteps == 16);
+        CHECK (t.noteValue == sampler::NoteValue::sixteenth);
+        CHECK (! t.muted);
+        CHECK (t.name.isEmpty());
+        CHECK (juce::approximatelyEqual (t.volumeDb, sampler::kDefaultVolumeDb));
+    }
+
+    folder.deleteRecursively();
+}
+
 int main()
 {
     testRoundTrip();
     testErrors();
+    testSixTracks();
+    testOldFourTrackProject();
 
     if (failures == 0)
         std::printf ("All project tests passed\n");

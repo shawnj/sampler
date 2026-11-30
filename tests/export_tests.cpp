@@ -1,0 +1,339 @@
+// Tests for the offline pattern exporter (needs JUCE for the engine and file writers).
+
+#include "engine/PatternExporter.h"
+
+#include <cmath>
+#include <cstdio>
+
+static int failures = 0;
+
+#define CHECK(cond)                                                       \
+    do                                                                    \
+    {                                                                     \
+        if (! (cond))                                                     \
+        {                                                                 \
+            std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (false)
+
+static bool near (double a, double b, double eps = 1e-4) { return std::abs (a - b) < eps; }
+
+constexpr double rate = 48000.0;  // at 120 BPM a sixteenth is exactly 6000 frames
+constexpr int sixteenth = 6000;
+
+// A mono sample of `length` frames, all at `value`.
+static std::shared_ptr<const SampleData> makeSample (int length, float value = 1.0f, double sampleRate = rate)
+{
+    auto s = std::make_shared<SampleData>();
+    s->buffer.setSize (1, length);
+    for (int i = 0; i < length; ++i)
+        s->buffer.setSample (0, i, value);
+    s->sampleRate = sampleRate;
+    return s;
+}
+
+static exporter::Track makeTrack (std::shared_ptr<const SampleData> sample, uint32_t mask, int steps,
+                                  sampler::NoteValue nv = sampler::NoteValue::sixteenth)
+{
+    exporter::Track t;
+    const double len = (double) sample->getLength();
+    t.sample = std::move (sample);
+    t.region = { 0.0, len, 0.0, len, false };
+    t.stepMask = mask;
+    t.numSteps = steps;
+    t.noteValue = nv;
+    return t;
+}
+
+static bool silent (const juce::AudioBuffer<float>& b, int start, int end)
+{
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = start; i < end; ++i)
+            if (std::abs (b.getSample (ch, i)) > 1.0e-6f)
+                return false;
+    return true;
+}
+
+// Index of the first non-silent frame at or after `from`, or -1.
+static int firstSound (const juce::AudioBuffer<float>& b, int from)
+{
+    for (int i = from; i < b.getNumSamples(); ++i)
+        if (std::abs (b.getSample (0, i)) > 1.0e-6f || std::abs (b.getSample (1, i)) > 1.0e-6f)
+            return i;
+    return -1;
+}
+
+static void testHitsLandOnTheGrid()
+{
+    exporter::Pattern p;
+    p.bpm = 120.0;
+    p.tracks[0] = makeTrack (makeSample (64), 0b00010001u, 8); // steps 1 and 5 of 8 sixteenths
+
+    exporter::Options o;
+    o.sampleRate = rate;
+    CHECK (exporter::lengthInSixteenths (p, o) == 8);
+    CHECK (exporter::lengthInFrames (p, o) == 8 * sixteenth);
+
+    const auto b = exporter::renderToBuffer (p, rate, exporter::lengthInFrames (p, o));
+    CHECK (b.getNumChannels() == 2);
+    CHECK (b.getNumSamples() == 8 * sixteenth);
+    CHECK (firstSound (b, 0) == 0);
+    CHECK (near (b.getSample (0, 10), 1.0) && near (b.getSample (1, 10), 1.0)); // unity at centre
+    CHECK (silent (b, 64, 4 * sixteenth));
+    CHECK (firstSound (b, 64) == 4 * sixteenth);
+    CHECK (silent (b, 4 * sixteenth + 64, b.getNumSamples()));
+}
+
+static void testMixSettingsApply()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);
+    p.tracks[0].volumeDb = -6.0f;
+    p.tracks[0].pan = -1.0f; // hard left
+
+    auto b = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    const auto expectedLeft = sampler::trackGains (-6.0f, -1.0f).left;
+    CHECK (near (b.getSample (0, 10), expectedLeft, 1e-3));
+    CHECK (std::abs (b.getSample (1, 10)) < 1e-4f);
+
+    // Muted lanes are left out.
+    p.tracks[0].muted = true;
+    b = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    CHECK (silent (b, 0, b.getNumSamples()));
+
+    // Pitch +12 plays the sample at double speed: 64 frames become 32.
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);
+    p.tracks[0].pitchSemitones = 12.0f;
+    b = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    CHECK (firstSound (b, 0) == 0);
+    CHECK (firstSound (b, 33) == -1);
+
+    // A low-pass filter changes the sound.
+    p.tracks[0] = makeTrack (makeSample (4000, 0.5f), 1u, 16);
+    const auto dry = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    p.tracks[0].filterType = sampler::FilterType::lowPass;
+    p.tracks[0].filterCutoff = 100.0f;
+    const auto wet = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    CHECK (std::abs (wet.getSample (0, 5) - dry.getSample (0, 5)) > 0.1f);
+
+    // Samples at another rate are resampled to the export rate.
+    p.tracks[0] = makeTrack (makeSample (2400, 1.0f, 24000.0), 1u, 16);
+    b = exporter::renderToBuffer (p, rate, 16 * sixteenth);
+    CHECK (firstSound (b, 4790) == 4790);
+    CHECK (firstSound (b, 4802) == -1);
+}
+
+static void testCycleAndBars()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);                              // 16 sixteenths
+    p.tracks[1] = makeTrack (makeSample (64), 1u, 3, sampler::NoteValue::quarter);  // 12 sixteenths
+    exporter::Options o;
+    CHECK (exporter::lengthInSixteenths (p, o) == 48);
+
+    // A muted or empty lane does not stretch the cycle.
+    p.tracks[2] = makeTrack (makeSample (64), 1u, 5, sampler::NoteValue::eighth);
+    p.tracks[2].muted = true;
+    p.tracks[3].numSteps = 7;
+    CHECK (exporter::lengthInSixteenths (p, o) == 48);
+
+    // Every lane hits again at the start of the second cycle.
+    const auto b = exporter::renderToBuffer (p, rate, 2 * 48 * sixteenth);
+    CHECK (firstSound (b, 12 * sixteenth + 100) == 16 * sixteenth); // lane 1 again (12 is lane 2's second hit)
+    CHECK (near (b.getSample (0, 48 * sixteenth + 10), 2.0, 1e-3)); // both lanes together
+
+    o.bars = 3;
+    CHECK (exporter::lengthInSixteenths (p, o) == 48);
+    o.bars = 999;
+    CHECK (exporter::lengthInSixteenths (p, o) == sampler::kMaxExportSixteenths);
+
+    // Nothing sounding: one bar.
+    exporter::Pattern empty;
+    o.bars = 0;
+    CHECK (exporter::lengthInSixteenths (empty, o) == 16);
+
+    // BPM sets the length: 90 BPM, 1 bar at 44.1 kHz = 2.666.. s.
+    empty.bpm = 90.0;
+    o.sampleRate = 44100.0;
+    CHECK (exporter::lengthInFrames (empty, o) == 117600);
+}
+
+static void testStemsSumToMix()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (3000, 0.3f), 0b0101u, 4);
+    p.tracks[4] = makeTrack (makeSample (2000, 0.2f), 0b0110u, 4);
+    p.tracks[4].pan = 0.5f;
+    p.tracks[5] = makeTrack (makeSample (9000, 0.1f), 0b1111u, 4, sampler::NoteValue::eighth);
+    p.tracks[5].volumeDb = 3.0f;
+
+    const int len = 16 * sixteenth;
+    const auto mix = exporter::renderToBuffer (p, rate, len);
+    juce::AudioBuffer<float> sum (2, len);
+    sum.clear();
+    for (int t : { 0, 4, 5 })
+    {
+        const auto stem = exporter::renderToBuffer (p, rate, len, false, t);
+        CHECK (stem.getNumSamples() == len);
+        CHECK (! silent (stem, 0, len));
+        for (int ch = 0; ch < 2; ++ch)
+            sum.addFrom (ch, 0, stem, ch, 0, len);
+    }
+
+    float worst = 0.0f;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < len; ++i)
+            worst = juce::jmax (worst, std::abs (sum.getSample (ch, i) - mix.getSample (ch, i)));
+    CHECK (worst < 1.0e-5f);
+
+    // Tracks 5 and 6 really play.
+    CHECK (! silent (exporter::renderToBuffer (p, rate, len, false, 5), 0, len));
+}
+
+static void testRingOut()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (20000), 0b1000u, 4); // last step of 4, rings past the end
+    const int len = 4 * sixteenth;
+
+    const auto tight = exporter::renderToBuffer (p, rate, len, false);
+    CHECK (tight.getNumSamples() == len);
+
+    const auto rung = exporter::renderToBuffer (p, rate, len, true);
+    CHECK (rung.getNumSamples() >= 3 * sixteenth + 20000);
+    CHECK (rung.getNumSamples() < 3 * sixteenth + 20000 + 600);
+    CHECK (silent (rung, 3 * sixteenth + 20000, rung.getNumSamples()));
+
+    // A loop stops with a short fade instead of ringing for ever.
+    p.tracks[0].region.loop = true;
+    const auto looped = exporter::renderToBuffer (p, rate, len, true);
+    CHECK (looped.getNumSamples() > len);
+    CHECK (looped.getNumSamples() < len + 2000);
+}
+
+static void testWritesFiles()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                         .getChildFile ("sampler-export-test-" + juce::String (juce::Random::getSystemRandom().nextInt64()));
+    dir.createDirectory();
+
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);
+    p.tracks[0].name = "Kick";
+    p.tracks[1] = makeTrack (makeSample (64), 0b10u, 16);
+    p.tracks[1].name = "Sn/are"; // not a legal file name character
+    p.tracks[2] = makeTrack (makeSample (64), 0u, 16); // no steps: no stem
+    p.tracks[2].name = "Unused";
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+
+    {
+        exporter::Options o;
+        o.format = exporter::Format::wav;
+        o.bitDepth = 24;
+        o.sampleRate = 48000.0;
+        o.stems = true;
+
+        exporter::Result r;
+        CHECK (exporter::exportPattern (p, o, dir.getChildFile ("Beat"), r).isEmpty());
+        CHECK (! r.cancelled);
+        CHECK (r.files.size() == 3);
+        CHECK (r.files[0] == dir.getChildFile ("Beat.wav"));
+        CHECK (r.files[1].getFileName() == "Beat - 1 Kick.wav");
+        CHECK (r.files[2].getFileName().startsWith ("Beat - 2 Sn"));
+        CHECK (near (r.peak, 1.0, 1e-3));
+        CHECK (! r.clipped (o));
+
+        for (const auto& f : r.files)
+        {
+            CHECK (f.existsAsFile());
+            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
+            CHECK (reader != nullptr);
+            if (reader == nullptr)
+                continue;
+            CHECK (juce::approximatelyEqual (reader->sampleRate, 48000.0));
+            CHECK (reader->bitsPerSample == 24);
+            CHECK (reader->numChannels == 2);
+            CHECK (reader->lengthInSamples == 16 * sixteenth);
+        }
+
+        // Exporting again replaces the files rather than appending to them.
+        CHECK (exporter::exportPattern (p, o, dir.getChildFile ("Beat.wav"), r).isEmpty());
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (dir.getChildFile ("Beat.wav")));
+        CHECK (reader != nullptr && reader->lengthInSamples == 16 * sixteenth);
+    }
+
+    {
+        exporter::Options o;
+        o.format = exporter::Format::aiff;
+        o.bitDepth = 16;
+        o.sampleRate = 44100.0;
+        o.bars = 2;
+
+        exporter::Result r;
+        const auto error = exporter::exportPattern (p, o, dir.getChildFile ("Beat.wav"), r);
+        if (error.isNotEmpty())
+            std::printf ("%s\n", error.toRawUTF8());
+        CHECK (error.isEmpty());
+        CHECK (r.files.size() == 1);
+        CHECK (r.files[0].getFileName() == "Beat.aif");
+
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (r.files[0]));
+        CHECK (reader != nullptr);
+        if (reader != nullptr)
+        {
+            CHECK (reader->getFormatName().containsIgnoreCase ("AIFF"));
+            CHECK (juce::approximatelyEqual (reader->sampleRate, 44100.0));
+            CHECK (reader->bitsPerSample == 16);
+            CHECK (reader->lengthInSamples == 2 * 88200); // 2 bars at 120 BPM = 4 s
+        }
+    }
+
+    {
+        // Loud enough to clip in an integer format, but not in 32-bit float.
+        exporter::Pattern loud;
+        loud.tracks[0] = makeTrack (makeSample (64), 1u, 16);
+        loud.tracks[1] = makeTrack (makeSample (64), 1u, 16);
+        exporter::Options o;
+        exporter::Result r;
+        CHECK (exporter::exportPattern (loud, o, dir.getChildFile ("Loud"), r).isEmpty());
+        CHECK (r.peak > 1.9f);
+        CHECK (r.clipped (o));
+        o.bitDepth = 32;
+        CHECK (! r.clipped (o));
+    }
+
+    {
+        // Cancelling removes the partly written files.
+        exporter::Options o;
+        o.stems = true;
+        o.bars = 8;
+        exporter::Result r;
+        const auto error = exporter::exportPattern (p, o, dir.getChildFile ("Cancelled"), r,
+                                                    [] (double progress) { return progress < 0.5; });
+        CHECK (error.isEmpty());
+        CHECK (r.cancelled);
+        CHECK (r.files.isEmpty());
+        CHECK (! dir.getChildFile ("Cancelled.wav").exists());
+        CHECK (! dir.getChildFile ("Cancelled - 1 Kick.wav").exists());
+    }
+
+    dir.deleteRecursively();
+}
+
+int main()
+{
+    testHitsLandOnTheGrid();
+    testMixSettingsApply();
+    testCycleAndBars();
+    testStemsSumToMix();
+    testRingOut();
+    testWritesFiles();
+
+    if (failures == 0)
+        std::printf ("All export tests passed\n");
+
+    return failures == 0 ? 0 : 1;
+}

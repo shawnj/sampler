@@ -22,7 +22,7 @@ public:
     std::function<void (const sampler::MidiMap&)> onMidiMapChanged;
 
     static constexpr int preferredWidth = 620;
-    static constexpr int preferredHeight = 760;
+    static constexpr int preferredHeight = 830;
 
 private:
     void midiMapEdited();
