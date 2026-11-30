@@ -4,6 +4,7 @@
 #include "MidiMap.h"
 #include "engine/Recorder.h"
 #include "engine/SamplerEngine.h"
+#include "project/Project.h"
 #include "ui/LaneRow.h"
 #include "ui/LoopEditor.h"
 #include "ui/TransportBar.h"
@@ -36,8 +37,12 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
-    // Loads up to four files into Tracks 1-4, in order (command line / Finder "Open With").
+    // Loads up to four files into Tracks 1-4, in order, or opens a .sampler
+    // project folder (command line / Finder "Open With").
     void loadFilesIntoTracks (const juce::StringArray& files);
+
+    bool keyPressed (const juce::KeyPress& key) override;
+    void parentHierarchyChanged() override;
 
 private:
     // Audio thread
@@ -61,6 +66,17 @@ private:
     void previewTrack();
     void updateMidiMap (const sampler::MidiMap& map);
     void pushPattern (int track);
+    // Projects
+    void showProjectMenu (juce::Component& button);
+    void newProject();
+    void openProject();
+    void saveProject (bool chooseLocation);
+    juce::String applyProject (const juce::File& folder);
+    ProjectState captureProject() const;
+    void resetTracks();
+    void updateWindowTitle();
+    bool hasContent() const;
+
     void startRecording();
     void stopRecording();
 
@@ -76,6 +92,9 @@ private:
     LoopEditor loopEditor { engine };
     std::array<std::unique_ptr<LaneRow>, sampler::kNumTracks> lanes;
     int selectedTrack = 0;
+
+    juce::File projectFolder;                                  // invalid = unsaved project
+    std::array<juce::File, sampler::kNumTracks> trackFiles;    // source file of each track's sample
 
     juce::Component::SafePointer<juce::DialogWindow> settingsWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;

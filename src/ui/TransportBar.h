@@ -18,6 +18,8 @@ public:
     void setBpm (double bpm);
 
     bool isPlaying() const { return playButton.getToggleState(); }
+    void setPlaying (bool shouldPlay);   // updates the button without notifying
+    void togglePlay();                   // like clicking Play/Stop
 
     // Shows recording state and elapsed time on the Rec button.
     void setRecording (bool recording, double seconds = 0.0);
@@ -27,6 +29,7 @@ public:
 
     std::function<void()> onSettings;
     std::function<void()> onLoad;
+    std::function<void (juce::Component& button)> onProject;
     std::function<void (bool playing)> onPlayStateChanged;
     std::function<void (double bpm)> onBpmChanged;
     std::function<void (bool armed)> onRecordChanged;
@@ -43,6 +46,7 @@ private:
     };
 
     juce::TextButton settingsButton { "Settings" };
+    juce::TextButton projectButton { "Project" };
     juce::TextButton loadButton { "Load" };
     juce::TextButton playButton { "Play" };
     juce::Label bpmLabel { {}, "BPM" };

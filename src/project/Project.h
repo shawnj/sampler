@@ -1,0 +1,47 @@
+#pragma once
+
+#include "MidiMap.h"
+#include "Timing.h"
+#include "Voice.h"
+
+#include <juce_core/juce_core.h>
+
+#include <array>
+
+// Everything a project saves. Plain data, so saving and loading can be tested
+// without any UI.
+struct TrackState
+{
+    juce::File sample;                 // absolute path; invalid File = empty track
+    sampler::Region region;            // in source frames; region.loop = loop mode
+    sampler::NoteValue noteValue = sampler::NoteValue::sixteenth;
+    int numSteps = 16;
+    uint32_t stepMask = 0;
+    bool muted = false;
+};
+
+struct ProjectState
+{
+    double bpm = 120.0;
+    std::array<TrackState, sampler::kNumTracks> tracks;
+};
+
+// A project is a folder named "<name>.sampler" holding project.json and a
+// samples/ folder with a copy of every sample it uses, so it can be moved or
+// backed up as one unit.
+namespace project
+{
+constexpr const char* extension = ".sampler";
+constexpr int formatVersion = 1;
+
+// Saves state into folder (created if needed). Samples outside the folder are
+// copied into folder/samples. Returns an error message, or empty on success.
+juce::String save (const ProjectState& state, const juce::File& folder);
+
+// Loads folder/project.json. Sample paths come back absolute. Returns an
+// error message, or empty on success.
+juce::String load (const juce::File& folder, ProjectState& state);
+
+// Makes sure a chosen path ends in ".sampler".
+juce::File withExtension (const juce::File& chosen);
+} // namespace project

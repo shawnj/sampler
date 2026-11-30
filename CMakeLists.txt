@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target architectures")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(Sampler VERSION 0.1.0 LANGUAGES C CXX)
+project(Sampler VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +58,7 @@ target_sources(Sampler PRIVATE
     src/AppSettings.cpp
     src/engine/SamplerEngine.cpp
     src/engine/Recorder.cpp
+    src/project/Project.cpp
     src/ui/SettingsComponent.cpp
     src/ui/TransportBar.cpp
     src/ui/LoopEditor.cpp
@@ -101,4 +102,21 @@ if(SAMPLER_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
     add_test(NAME recorder_tests COMMAND sampler_recorder_tests)
+endif()
+
+if(SAMPLER_BUILD_TESTS)
+    juce_add_console_app(sampler_project_tests PRODUCT_NAME "sampler_project_tests")
+    target_sources(sampler_project_tests PRIVATE
+        tests/project_tests.cpp
+        src/project/Project.cpp)
+    target_include_directories(sampler_project_tests PRIVATE src)
+    target_compile_definitions(sampler_project_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(sampler_project_tests
+        PRIVATE
+            sampler_core
+            juce::juce_core
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME project_tests COMMAND sampler_project_tests)
 endif()

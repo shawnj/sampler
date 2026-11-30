@@ -44,6 +44,24 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     setNumSteps (sampler::stepsPerBar (noteValue));
 }
 
+void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted)
+{
+    noteValue = nv;
+    noteValueBox.setSelectedId ((int) nv, juce::dontSendNotification);
+
+    numSteps = sampler::clampSteps (numSteps);
+    steps.assign ((size_t) numSteps, false);
+    for (int i = 0; i < numSteps; ++i)
+        steps[(size_t) i] = (stepMask & (1u << (unsigned) i)) != 0;
+    stepsSlider.setValue (numSteps, juce::dontSendNotification);
+
+    muteButton.setToggleState (muted, juce::dontSendNotification);
+    if (onMuteChanged)
+        onMuteChanged (track, muted);
+
+    patternChanged();
+}
+
 void LaneRow::setNoteValue (sampler::NoteValue nv)
 {
     if (nv == noteValue)
