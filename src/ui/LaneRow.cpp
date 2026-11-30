@@ -1,5 +1,6 @@
 #include "LaneRow.h"
 
+#include "PatternBars.h"
 #include "project/Project.h"
 
 namespace
@@ -46,6 +47,17 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     noteValueBox.setTooltip ("Note value of one step in this lane");
     noteValueBox.onChange = [this] { setNoteValue ((sampler::NoteValue) noteValueBox.getSelectedId()); };
     addAndMakeVisible (noteValueBox);
+
+    barsBox.addItem ("1 bar", 1);
+    barsBox.addItem ("2 bars", 2);
+    barsBox.setTextWhenNothingSelected ("Custom");
+    barsBox.setTooltip ("Pattern length: 1 or 2 bars. Shows Custom when the step count is set by hand.");
+    barsBox.onChange = [this]
+    {
+        if (const int bars = barsBox.getSelectedId(); bars != sampler::kCustomBars)
+            setBars (bars);
+    };
+    addAndMakeVisible (barsBox);
 
     stepsSlider.setRange (sampler::kMinSteps, sampler::kMaxSteps, 1.0);
     stepsSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 22);
@@ -131,6 +143,7 @@ void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, 
     for (int i = 0; i < numSteps; ++i)
         steps[(size_t) i] = (stepMask & (1u << (unsigned) i)) != 0;
     stepsSlider.setValue (numSteps, juce::dontSendNotification);
+    updateBarsBox();
 
     muteButton.setToggleState (muted, juce::dontSendNotification);
     if (onMuteChanged)
@@ -144,9 +157,35 @@ void LaneRow::setNoteValue (sampler::NoteValue nv)
     if (nv == noteValue)
         return;
 
+    // Keep the lane's length in bars: 2 bars of 16ths become 2 bars of 8ths.
+    // A custom length goes back to one bar.
+    const int bars = juce::jmax (1, sampler::barsForSteps (getNumSteps(), noteValue));
     noteValue = nv;
-    // Changing the note value resets the lane to one bar at that value.
-    setNumSteps (sampler::stepsPerBar (nv));
+    setNumSteps (sampler::stepsForBars (bars, nv));
+}
+
+void LaneRow::setBars (int bars)
+{
+    if (bars == getBars())
+        return;
+
+    const auto p = sampler::setLaneBars (getNumSteps(), getStepMask(), noteValue, bars);
+    steps.assign ((size_t) p.numSteps, false);
+    for (int i = 0; i < p.numSteps; ++i)
+        steps[(size_t) i] = (p.stepMask & (1u << (unsigned) i)) != 0;
+    stepsSlider.setValue (p.numSteps, juce::dontSendNotification);
+    updateBarsBox();
+    patternChanged();
+}
+
+int LaneRow::getBars() const
+{
+    return sampler::barsForSteps (getNumSteps(), noteValue);
+}
+
+void LaneRow::updateBarsBox()
+{
+    barsBox.setSelectedId (getBars(), juce::dontSendNotification); // 0 shows "Custom"
 }
 
 void LaneRow::setNumSteps (int n)
@@ -154,6 +193,7 @@ void LaneRow::setNumSteps (int n)
     n = sampler::clampSteps (n);
     steps.resize ((size_t) n, false);
     stepsSlider.setValue (n, juce::dontSendNotification);
+    updateBarsBox();
     patternChanged();
 }
 
@@ -282,9 +322,11 @@ void LaneRow::resized()
     layoutKnob (panKnob, panLabel);
     layoutKnob (volumeKnob, volumeLabel);
     area.removeFromRight (6);
-    stepsSlider.setBounds (area.removeFromRight (100).withSizeKeepingCentre (100, 26));
+    stepsSlider.setBounds (area.removeFromRight (92).withSizeKeepingCentre (92, 26));
     area.removeFromRight (6);
-    noteValueBox.setBounds (area.removeFromRight (80).withSizeKeepingCentre (80, 24));
+    barsBox.setBounds (area.removeFromRight (82).withSizeKeepingCentre (82, 24));
+    area.removeFromRight (6);
+    noteValueBox.setBounds (area.removeFromRight (72).withSizeKeepingCentre (72, 24));
     area.removeFromRight (10);
     grid.setBounds (area);
 }
@@ -341,7 +383,17 @@ void LaneRow::StepGrid::paint (juce::Graphics& g)
 
     const auto bounds = getLocalBounds().toFloat();
     const float cellW = bounds.getWidth() / (float) n;
-    const int stepsPerBeat = sampler::stepsPerBar (lane.noteValue) / 4;
+    const int stepsPerBar = sampler::stepsPerBar (lane.noteValue);
+    const int stepsPerBeat = stepsPerBar / 4;
+
+    // A line at the start of each bar after the first, so 2-bar patterns
+    // read as two groups of four beats.
+    g.setColour (juce::Colours::white.withAlpha (0.45f));
+    for (int i = stepsPerBar; i < n; i += stepsPerBar)
+    {
+        const float x = std::round (bounds.getX() + (float) i * cellW);
+        g.fillRect (juce::Rectangle<float> (x - 1.0f, bounds.getY() + 1.0f, 2.0f, bounds.getHeight() - 2.0f));
+    }
 
     for (int i = 0; i < n; ++i)
     {
