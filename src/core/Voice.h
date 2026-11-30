@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Mixer.h"
+#include "TrackFx.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,16 +65,25 @@ public:
 
     void kill() noexcept { active = false; }
 
+    // Changes the playback rate while playing (pitch knob moves). The read
+    // position carries on from where it is, so this never clicks.
+    void setIncrement (double increment) noexcept
+    {
+        if (increment > 0.0)
+            step = increment;
+    }
+
     bool isActive() const noexcept { return active; }
     double getPosition() const noexcept { return position; }
 
     // Adds numFrames of output to out[0..numOut). A mono source plays on both
     // outputs; a stereo source plays left/right. The region is passed on every
-    // call so marker edits take effect while the voice plays. If mix is
-    // given, it supplies the track's left/right gain for each frame played.
+    // call so marker edits take effect while the voice plays. If filter is
+    // given, each frame goes through it before the mix. If mix is given, it
+    // supplies the track's left/right gain for each frame played.
     void render (const float* const* source, int sourceChannels, int64_t sourceLength,
                  float* const* out, int numOut, int numFrames, const Region& region,
-                 GainRamp* mix = nullptr) noexcept
+                 GainRamp* mix = nullptr, TrackFilter* filter = nullptr) noexcept
     {
         if (! active || source == nullptr || sourceChannels <= 0 || sourceLength <= 0)
         {
@@ -120,16 +130,21 @@ public:
             const bool hasNext = next < sourceLength;
             const StereoGain mixGain = mix != nullptr ? mix->next() : StereoGain {};
 
-            for (int ch = 0; ch < numOut && ch < 2; ++ch)
+            float frame[2];
+            for (int ch = 0; ch < 2; ++ch)
             {
-                if (out[ch] == nullptr)
-                    continue;
-
                 const float* src = source[std::min (ch, sourceChannels - 1)];
                 const float s0 = src[index];
                 const float s1 = hasNext ? src[next] : 0.0f;
-                out[ch][i] += gain * (ch == 0 ? mixGain.left : mixGain.right) * (s0 + frac * (s1 - s0));
+                frame[ch] = gain * (s0 + frac * (s1 - s0));
             }
+
+            if (filter != nullptr)
+                filter->process (frame[0], frame[1]);
+
+            for (int ch = 0; ch < numOut && ch < 2; ++ch)
+                if (out[ch] != nullptr)
+                    out[ch][i] += (ch == 0 ? mixGain.left : mixGain.right) * frame[ch];
 
             position += step;
         }

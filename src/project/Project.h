@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Timing.h"
+#include "TrackFx.h"
 #include "Voice.h"
 
 #include <juce_core/juce_core.h>
@@ -21,6 +22,12 @@ struct TrackState
     bool muted = false;
     float volumeDb = sampler::kDefaultVolumeDb; // missing in older projects: 0 dB
     float pan = 0.0f;                           // missing in older projects: centre
+    // Missing in older projects: no pitch change, filter off.
+    float pitchSemitones = 0.0f;
+    float pitchCents = 0.0f;
+    sampler::FilterType filterType = sampler::FilterType::off;
+    float filterCutoff = sampler::kDefaultCutoffHz;
+    float filterResonance = sampler::kDefaultResonance;
     juce::String name;                          // empty = default "Track N"
 };
 

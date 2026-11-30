@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Sequencer.h"
+#include "TrackFx.h"
 #include "Voice.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -56,6 +57,19 @@ public:
     float getPan (int track) const { return tracks[(size_t) track].pan.load(); }
     void setPan (int track, float pan);
 
+    // Pitch in semitones (-24..+24) plus fine tune in cents (-100..+100),
+    // by resampling. Applies to a playing voice straight away.
+    float getPitchSemitones (int track) const { return tracks[(size_t) track].pitchSemitones.load(); }
+    float getPitchCents (int track) const { return tracks[(size_t) track].pitchCents.load(); }
+    void setPitch (int track, float semitones, float cents);
+
+    // Filter type, cutoff (20 Hz..20 kHz) and resonance (0..1). Cutoff and
+    // resonance glide over ~20 ms and type changes crossfade, so moves never click.
+    sampler::FilterType getFilterType (int track) const { return (sampler::FilterType) tracks[(size_t) track].filterType.load(); }
+    float getFilterCutoff (int track) const { return tracks[(size_t) track].filterCutoff.load(); }
+    float getFilterResonance (int track) const { return tracks[(size_t) track].filterResonance.load(); }
+    void setFilter (int track, sampler::FilterType type, float cutoffHz, float resonance);
+
     // Current play position in source frames, or -1 when silent.
     double getPlayPosition (int track) const { return tracks[(size_t) track].playPosition.load(); }
 
@@ -85,8 +99,12 @@ private:
         std::atomic<bool> loop { false };
         std::atomic<double> playPosition { -1.0 };
         std::atomic<float> volumeDb { sampler::kDefaultVolumeDb }, pan { 0.0f };
-        sampler::Voice voice;    // audio thread only
-        sampler::GainRamp mix;   // audio thread only
+        std::atomic<float> pitchSemitones { 0.0f }, pitchCents { 0.0f };
+        std::atomic<int> filterType { (int) sampler::FilterType::off };
+        std::atomic<float> filterCutoff { sampler::kDefaultCutoffHz }, filterResonance { sampler::kDefaultResonance };
+        sampler::Voice voice;          // audio thread only
+        sampler::GainRamp mix;         // audio thread only
+        sampler::TrackFilter filter;   // audio thread only
     };
 
     juce::AudioFormatManager formatManager;

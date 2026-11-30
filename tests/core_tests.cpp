@@ -4,6 +4,7 @@
 #include "Mixer.h"
 #include "Timing.h"
 #include "Sequencer.h"
+#include "TrackFx.h"
 #include "Voice.h"
 
 #include <vector>
@@ -360,6 +361,195 @@ static void testVoiceAppliesMix()
     CHECK (near (l2[0], 10.0) && near (r2[0], 10.0));
 }
 
+static void testPitchMath()
+{
+    CHECK (near (pitchRatio (0.0f, 0.0f), 1.0));
+    CHECK (near (pitchRatio (12.0f, 0.0f), 2.0));
+    CHECK (near (pitchRatio (-12.0f, 0.0f), 0.5));
+    CHECK (near (pitchRatio (24.0f, 0.0f), 4.0));
+    CHECK (near (pitchRatio (7.0f, 0.0f), 1.4983070769, 1e-9));
+    CHECK (near (pitchRatio (0.0f, 100.0f), pitchRatio (1.0f, 0.0f)));
+    CHECK (near (pitchRatio (0.0f, -50.0f), std::pow (2.0, -0.5 / 12.0)));
+
+    // Clamps: whole semitones within +-24, cents within +-100, junk -> 0.
+    CHECK (near (clampSemitones (30.0f), 24.0));
+    CHECK (near (clampSemitones (-30.0f), -24.0));
+    CHECK (near (clampSemitones (2.4f), 2.0));
+    CHECK (near (clampSemitones (NAN), 0.0));
+    CHECK (near (clampCents (250.0f), 100.0));
+    CHECK (near (clampCents (INFINITY), 0.0));
+    CHECK (near (pitchRatio (100.0f, 1000.0f), pitchRatio (24.0f, 100.0f)));
+}
+
+static void testVoicePitchChangeWhilePlaying()
+{
+    RampSource src (200);
+    Region r { 0.0, 200.0, 0.0, 200.0, false };
+    Voice v;
+    v.trigger (r, 1.0, 1.0f);
+    auto out = renderMono (v, src, 4, r); // reads 0,1,2,3
+    CHECK (near (out[3], 3.0));
+
+    // An octave up: carries on from frame 4 at 2 frames per output frame.
+    v.setIncrement (2.0);
+    out = renderMono (v, src, 3, r);
+    CHECK (near (out[0], 4.0));
+    CHECK (near (out[1], 6.0));
+    CHECK (near (out[2], 8.0));
+
+    // Bad increments are ignored.
+    v.setIncrement (0.0);
+    out = renderMono (v, src, 1, r);
+    CHECK (near (out[0], 10.0));
+}
+
+static void testFilterClamps()
+{
+    CHECK (near (clampCutoff (5.0f), kMinCutoffHz));
+    CHECK (near (clampCutoff (1.0e6f), kMaxCutoffHz));
+    CHECK (near (clampCutoff (NAN), kDefaultCutoffHz));
+    CHECK (near (clampResonance (-1.0f), 0.0));
+    CHECK (near (clampResonance (3.0f), 1.0));
+    CHECK (toFilterType (2) == FilterType::highPass);
+    CHECK (toFilterType (9) == FilterType::off);
+    CHECK (toFilterType (-1) == FilterType::off);
+    CHECK (near (resonanceToQ (0.0f), 0.70710678, 1e-6));
+    CHECK (near (resonanceToQ (1.0f), 20.0, 1e-6));
+}
+
+// RMS of the filter's response to a sine, after letting it settle.
+static double sineRms (FilterType type, float cutoff, float res, double freq, double sr = 48000.0)
+{
+    TrackFilter f;
+    f.setParameters (type, cutoff, res);
+    f.prepare (sr);
+
+    const int settle = 4800, measure = 9600;
+    double sum = 0.0;
+    for (int i = 0; i < settle + measure; ++i)
+    {
+        float l = (float) std::sin (2.0 * 3.14159265358979 * freq * i / sr), r = l;
+        f.process (l, r);
+        if (i >= settle)
+            sum += (double) l * l;
+    }
+    return std::sqrt (sum / measure) * std::sqrt (2.0); // 1.0 = unity gain
+}
+
+static void testFilterResponses()
+{
+    // Off passes the signal untouched.
+    CHECK (near (sineRms (FilterType::off, 100.0f, 1.0f, 5000.0), 1.0, 1e-3));
+
+    // Low-pass at 1 kHz: lows pass, highs are cut (12 dB/octave).
+    CHECK (near (sineRms (FilterType::lowPass, 1000.0f, 0.0f, 100.0), 1.0, 0.02));
+    CHECK (sineRms (FilterType::lowPass, 1000.0f, 0.0f, 8000.0) < 0.03);
+    CHECK (near (sineRms (FilterType::lowPass, 1000.0f, 0.0f, 1000.0), 0.7071, 0.03)); // -3 dB at cutoff
+
+    // High-pass at 1 kHz: the opposite.
+    CHECK (sineRms (FilterType::highPass, 1000.0f, 0.0f, 100.0) < 0.03);
+    CHECK (near (sineRms (FilterType::highPass, 1000.0f, 0.0f, 10000.0), 1.0, 0.02));
+
+    // Band-pass: peaks at the cutoff, cuts both sides.
+    const double peak = sineRms (FilterType::bandPass, 1000.0f, 0.5f, 1000.0);
+    CHECK (near (peak, 1.0, 0.05));
+    CHECK (sineRms (FilterType::bandPass, 1000.0f, 0.5f, 100.0) < 0.2 * peak);
+    CHECK (sineRms (FilterType::bandPass, 1000.0f, 0.5f, 10000.0) < 0.2 * peak);
+
+    // Resonance boosts the low-pass at its cutoff.
+    CHECK (sineRms (FilterType::lowPass, 1000.0f, 0.8f, 1000.0) > 3.0);
+
+    // Cutoff above Nyquist at a low device rate stays stable.
+    const double high = sineRms (FilterType::lowPass, 20000.0f, 1.0f, 1000.0, 22050.0);
+    CHECK (std::isfinite (high) && high < 2.0);
+}
+
+static void testFilterSmoothing()
+{
+    const double sr = 48000.0;
+    TrackFilter f;
+    f.setParameters (FilterType::lowPass, 200.0f, 0.0f);
+    f.prepare (sr);
+    CHECK (near (f.getCurrentCutoff(), 200.0, 1e-6));
+
+    // Jump the cutoff target: the actual cutoff glides there, it does not jump.
+    f.setParameters (FilterType::lowPass, 12800.0f, 0.0f);
+    CHECK (f.isGliding());
+    float maxStep = 0.0f, prev = 0.0f;
+    for (int i = 0; i < 4800; ++i)
+    {
+        float l = (float) std::sin (2.0 * 3.14159265358979 * 440.0 * i / sr), r = l;
+        f.process (l, r);
+        if (i == 0)
+            CHECK (f.getCurrentCutoff() < 400.0); // one frame in, still near the start
+        if (i > 0)
+            maxStep = std::max (maxStep, std::abs (l - prev));
+        prev = l;
+    }
+    // A 440 Hz sine at 48 kHz moves at most ~0.058 per frame; no clicks on top.
+    CHECK (maxStep < 0.08f);
+    CHECK (near (std::log2 (f.getCurrentCutoff()), std::log2 (12800.0), 0.1));
+
+    // snap() jumps straight to the target.
+    f.setParameters (FilterType::lowPass, 500.0f, 0.0f);
+    f.snap();
+    CHECK (near (f.getCurrentCutoff(), 500.0, 1e-6));
+    CHECK (! f.isGliding());
+}
+
+static void testFilterTypeCrossfade()
+{
+    // Switching Off -> High-pass on a DC signal fades out over ~20 ms instead
+    // of dropping to zero in one frame.
+    const double sr = 48000.0;
+    TrackFilter f;
+    f.prepare (sr);
+    for (int i = 0; i < 100; ++i)
+    {
+        float l = 1.0f, r = 1.0f;
+        f.process (l, r);
+        CHECK (near (l, 1.0));
+    }
+
+    f.setParameters (FilterType::highPass, 1000.0f, 0.0f);
+    float prev = 1.0f, maxStep = 0.0f, last = 1.0f;
+    for (int i = 0; i < 4800; ++i)
+    {
+        float l = 1.0f, r = 1.0f;
+        f.process (l, r);
+        maxStep = std::max (maxStep, std::abs (l - prev));
+        prev = last = l;
+    }
+    CHECK (maxStep < 0.05f);
+    CHECK (std::abs (last) < 1.0e-3f);
+    CHECK (f.getType() == FilterType::highPass);
+}
+
+static void testVoiceAppliesFilter()
+{
+    // A constant (DC) sample through a high-pass dies away; through a low-pass it stays.
+    std::vector<float> dc (48000, 0.5f);
+    const float* channels[1] { dc.data() };
+    Region r { 0.0, 48000.0, 0.0, 48000.0, false };
+
+    auto renderWith = [&] (FilterType type)
+    {
+        TrackFilter filter;
+        filter.setParameters (type, 1000.0f, 0.0f);
+        filter.prepare (48000.0);
+        Voice v;
+        v.trigger (r, 1.0, 1.0f);
+        std::vector<float> l (4800, 0.0f), rgt (4800, 0.0f);
+        float* out[2] { l.data(), rgt.data() };
+        v.render (channels, 1, (int64_t) dc.size(), out, 2, 4800, r, nullptr, &filter);
+        return l.back();
+    };
+
+    CHECK (near (renderWith (FilterType::lowPass), 0.5, 1e-3));
+    CHECK (std::abs (renderWith (FilterType::highPass)) < 1e-3);
+    CHECK (near (renderWith (FilterType::off), 0.5, 1e-6));
+}
+
 int main()
 {
     testStepLengths();
@@ -377,6 +567,13 @@ int main()
     testVolumeAndPanLaws();
     testGainRampIsSmooth();
     testVoiceAppliesMix();
+    testPitchMath();
+    testVoicePitchChangeWhilePlaying();
+    testFilterClamps();
+    testFilterResponses();
+    testFilterSmoothing();
+    testFilterTypeCrossfade();
+    testVoiceAppliesFilter();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");

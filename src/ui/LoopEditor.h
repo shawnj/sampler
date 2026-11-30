@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/SamplerEngine.h"
+#include "ui/KnobLook.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -11,7 +12,9 @@
 //
 // Start/End (blue) set what plays. In Loop mode, Loop Start/Loop End (orange)
 // set the region that repeats; the shaded area is the loop. Drag a marker to
-// move it. A white line shows the play position.
+// move it. A white line shows the play position. Under the toolbar sit the
+// track's sound controls: pitch (semitones + fine cents) and the filter
+// (type, cutoff, resonance).
 class LoopEditor final : public juce::Component
 {
 public:
@@ -33,6 +36,8 @@ public:
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent& e) override;
+    void mouseEnter (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent& e) override;
 
     std::function<void()> onPreview;
 
@@ -40,6 +45,10 @@ private:
     enum class Marker { none, start, end, loopStart, loopEnd };
 
     void rebuildPeaks();
+    void refreshSoundControls();
+    void pitchChanged();
+    void filterChanged();
+    void updateKnobCaptions (const juce::Component* leaving = nullptr);
     void updateLabels();
     float frameToX (double frame) const;
     double xToFrame (float x) const;
@@ -59,6 +68,16 @@ private:
     juce::ToggleButton loopToggle { "Loop" };
     juce::TextButton previewButton { "Preview" };
     juce::Label startLabel, endLabel, fileLabel;
+
+    using Knob = juce::Slider;
+    KnobLook knobLook; // declared before the knobs so it outlives them
+    Knob semitoneKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob centsKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob cutoffKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob resonanceKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    juce::ComboBox filterTypeBox;
+    juce::Label semitoneLabel { {}, "Pitch" }, centsLabel { {}, "Fine" }, filterLabel { {}, "Filter" },
+        cutoffLabel { {}, "Cutoff" }, resonanceLabel { {}, "Res" };
 
     juce::Rectangle<int> waveformArea;
 

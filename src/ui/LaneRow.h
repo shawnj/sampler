@@ -1,5 +1,6 @@
 #pragma once
 
+#include "KnobLook.h"
 #include "Mixer.h"
 #include "Timing.h"
 
@@ -85,6 +86,7 @@ private:
     StepGrid grid { *this };
     juce::ComboBox noteValueBox;
     juce::TextButton muteButton { "M" };
+    KnobLook knobLook; // declared before the knobs so it outlives them
     juce::Slider volumeKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Slider panKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Label volumeLabel { {}, "Vol" }, panLabel { {}, "Pan" };

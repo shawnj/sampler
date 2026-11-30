@@ -396,6 +396,8 @@ void MainComponent::resetTracks()
     for (int i = 0; i < sampler::kNumTracks; ++i)
     {
         engine.clearTrack (i);
+        engine.setPitch (i, 0.0f, 0.0f);
+        engine.setFilter (i, sampler::FilterType::off, sampler::kDefaultCutoffHz, sampler::kDefaultResonance);
         trackFiles[(size_t) i] = juce::File();
         lanes[(size_t) i]->setSampleName ({});
         lanes[(size_t) i]->setState (sampler::NoteValue::sixteenth, 16, 0, false);
@@ -460,6 +462,11 @@ ProjectState MainComponent::captureProject() const
         t.muted = lane.isMuted();
         t.volumeDb = lane.getVolumeDb();
         t.pan = lane.getPan();
+        t.pitchSemitones = engine.getPitchSemitones (i);
+        t.pitchCents = engine.getPitchCents (i);
+        t.filterType = engine.getFilterType (i);
+        t.filterCutoff = engine.getFilterCutoff (i);
+        t.filterResonance = engine.getFilterResonance (i);
         t.name = lane.getTrackName();
     }
 
@@ -479,6 +486,8 @@ juce::String MainComponent::applyProject (const juce::File& folder)
     {
         const auto& t = state.tracks[(size_t) i];
         lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan);
+        engine.setPitch (i, t.pitchSemitones, t.pitchCents);
+        engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
         lanes[(size_t) i]->setTrackName (t.name);
         trackNameChanged (i, t.name);
 
@@ -664,7 +673,7 @@ void MainComponent::resized()
     area.removeFromTop (6);
 
     // Lanes take a fixed height at the bottom; the loop editor gets the rest.
-    constexpr int laneHeight = 48, laneGap = 8;
+    constexpr int laneHeight = 62, laneGap = 8;
     auto lanesArea = area.removeFromBottom (sampler::kNumTracks * (laneHeight + laneGap));
     area.removeFromBottom (6);
     loopEditor.setBounds (area);

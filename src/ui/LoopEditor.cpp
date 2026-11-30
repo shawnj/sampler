@@ -30,7 +30,119 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     addAndMakeVisible (endLabel);
     addAndMakeVisible (fileLabel);
 
+    // --- Pitch and filter (same knob style as the lanes' volume and pan) ---
+    auto setUpKnob = [this] (Knob& knob, double resetValue, const juce::String& tooltip)
+    {
+        knob.setDoubleClickReturnValue (true, resetValue);
+        knob.setTooltip (tooltip);
+        knob.setColour (juce::Slider::rotarySliderFillColourId, waveColour);
+        knob.setLookAndFeel (&knobLook);
+        // The caption shows the value while the mouse is over the knob or dragging it.
+        knob.onDragEnd = [this] { updateKnobCaptions(); };
+        knob.addMouseListener (this, false);
+        addAndMakeVisible (knob);
+    };
+
+    semitoneKnob.setRange (-sampler::kMaxPitchSemitones, sampler::kMaxPitchSemitones, 1.0);
+    semitoneKnob.textFromValueFunction = [] (double st)
+    {
+        const int n = juce::roundToInt (st);
+        return (n > 0 ? "+" : "") + juce::String (n) + " st";
+    };
+    setUpKnob (semitoneKnob, 0.0, "Pitch in semitones, -24 to +24 (double-click for 0). Higher pitch also plays shorter.");
+    semitoneKnob.onValueChange = [this] { pitchChanged(); updateKnobCaptions(); };
+
+    centsKnob.setRange (-sampler::kMaxPitchCents, sampler::kMaxPitchCents, 1.0);
+    centsKnob.textFromValueFunction = [] (double c)
+    {
+        const int n = juce::roundToInt (c);
+        return (n > 0 ? "+" : "") + juce::String (n) + " ct";
+    };
+    setUpKnob (centsKnob, 0.0, "Fine tune in cents, -100 to +100 (double-click for 0)");
+    centsKnob.onValueChange = [this] { pitchChanged(); updateKnobCaptions(); };
+
+    // Cutoff on a log scale, so each octave gets the same knob travel.
+    const auto minHz = (double) sampler::kMinCutoffHz, maxHz = (double) sampler::kMaxCutoffHz;
+    cutoffKnob.setNormalisableRange ({ minHz, maxHz,
+                                       [] (double lo, double hi, double p) { return lo * std::pow (hi / lo, p); },
+                                       [] (double lo, double hi, double v) { return std::log (v / lo) / std::log (hi / lo); },
+                                       [] (double lo, double hi, double v) { return juce::jlimit (lo, hi, v); } });
+    cutoffKnob.textFromValueFunction = [] (double hz)
+    {
+        return hz >= 1000.0 ? juce::String (hz / 1000.0, hz >= 10000.0 ? 1 : 2) + " kHz"
+                            : juce::String (juce::roundToInt (hz)) + " Hz";
+    };
+    setUpKnob (cutoffKnob, sampler::kDefaultCutoffHz, "Filter cutoff, 20 Hz to 20 kHz (double-click for 1 kHz)");
+    cutoffKnob.onValueChange = [this] { filterChanged(); updateKnobCaptions(); };
+
+    resonanceKnob.setRange (0.0, 1.0, 0.01);
+    resonanceKnob.textFromValueFunction = [] (double r) { return juce::String (juce::roundToInt (r * 100.0)) + "%"; };
+    setUpKnob (resonanceKnob, sampler::kDefaultResonance, "Filter resonance (double-click for none)");
+    resonanceKnob.onValueChange = [this] { filterChanged(); updateKnobCaptions(); };
+
+    filterTypeBox.addItem ("Off", 1 + (int) sampler::FilterType::off);
+    filterTypeBox.addItem ("Low-pass", 1 + (int) sampler::FilterType::lowPass);
+    filterTypeBox.addItem ("High-pass", 1 + (int) sampler::FilterType::highPass);
+    filterTypeBox.addItem ("Band-pass", 1 + (int) sampler::FilterType::bandPass);
+    filterTypeBox.setTooltip ("Filter type for this track");
+    filterTypeBox.onChange = [this] { filterChanged(); };
+    addAndMakeVisible (filterTypeBox);
+
+    for (auto* label : { &semitoneLabel, &centsLabel, &filterLabel, &cutoffLabel, &resonanceLabel })
+    {
+        label->setFont (juce::FontOptions (10.0f));
+        label->setJustificationType (juce::Justification::centred);
+        label->setBorderSize ({});
+        label->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+        label->setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (*label);
+    }
+
     sampleChanged();
+}
+
+void LoopEditor::refreshSoundControls()
+{
+    semitoneKnob.setValue (engine.getPitchSemitones (trackIndex), juce::dontSendNotification);
+    centsKnob.setValue (engine.getPitchCents (trackIndex), juce::dontSendNotification);
+    filterTypeBox.setSelectedId (1 + (int) engine.getFilterType (trackIndex), juce::dontSendNotification);
+    cutoffKnob.setValue (engine.getFilterCutoff (trackIndex), juce::dontSendNotification);
+    resonanceKnob.setValue (engine.getFilterResonance (trackIndex), juce::dontSendNotification);
+
+    const bool filterOn = engine.getFilterType (trackIndex) != sampler::FilterType::off;
+    cutoffKnob.setEnabled (filterOn);
+    resonanceKnob.setEnabled (filterOn);
+    cutoffKnob.setAlpha (filterOn ? 1.0f : 0.4f);
+    resonanceKnob.setAlpha (filterOn ? 1.0f : 0.4f);
+}
+
+void LoopEditor::updateKnobCaptions (const juce::Component* leaving)
+{
+    auto caption = [leaving] (juce::Slider& knob, juce::Label& label, const char* name)
+    {
+        const bool showValue = knob.isMouseButtonDown() || (&knob != leaving && knob.isMouseOver());
+        label.setText (showValue ? knob.getTextFromValue (knob.getValue()) : juce::String (name),
+                       juce::dontSendNotification);
+    };
+    caption (semitoneKnob, semitoneLabel, "Pitch");
+    caption (centsKnob, centsLabel, "Fine");
+    caption (cutoffKnob, cutoffLabel, "Cutoff");
+    caption (resonanceKnob, resonanceLabel, "Res");
+}
+
+void LoopEditor::mouseEnter (const juce::MouseEvent&) { updateKnobCaptions(); }
+void LoopEditor::mouseExit (const juce::MouseEvent& e) { updateKnobCaptions (e.eventComponent); }
+
+void LoopEditor::pitchChanged()
+{
+    engine.setPitch (trackIndex, (float) semitoneKnob.getValue(), (float) centsKnob.getValue());
+}
+
+void LoopEditor::filterChanged()
+{
+    const auto type = sampler::toFilterType (filterTypeBox.getSelectedId() - 1);
+    engine.setFilter (trackIndex, type, (float) cutoffKnob.getValue(), (float) resonanceKnob.getValue());
+    refreshSoundControls();
 }
 
 void LoopEditor::setTrackIndex (int index)
@@ -52,6 +164,7 @@ void LoopEditor::sampleChanged()
                                                + (sample->buffer.getNumChannels() > 1 ? "stereo" : "mono")
                                          : juce::String(),
                        juce::dontSendNotification);
+    refreshSoundControls();
     rebuildPeaks();
     updateLabels();
     repaint();
@@ -180,18 +293,24 @@ LoopEditor::Marker LoopEditor::markerAt (juce::Point<float> p) const
 
 void LoopEditor::mouseMove (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+        return; // a knob's event (we listen to them for their captions)
+
     setMouseCursor (markerAt (e.position) != Marker::none ? juce::MouseCursor::LeftRightResizeCursor
                                                           : juce::MouseCursor::NormalCursor);
 }
 
 void LoopEditor::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+        return;
+
     dragging = markerAt (e.position);
 }
 
 void LoopEditor::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragging == Marker::none)
+    if (e.eventComponent != this || dragging == Marker::none)
         return;
 
     auto r = engine.getRegion (trackIndex);
@@ -225,6 +344,7 @@ void LoopEditor::mouseDrag (const juce::MouseEvent& e)
 void LoopEditor::mouseUp (const juce::MouseEvent&)
 {
     dragging = Marker::none;
+    updateKnobCaptions();
 }
 
 void LoopEditor::resized()
@@ -236,6 +356,27 @@ void LoopEditor::resized()
     top.removeFromRight (8);
     loopToggle.setBounds (top.removeFromRight (70));
     fileLabel.setBounds (top);
+    area.removeFromTop (4);
+
+    // Sound controls: each knob sits above its caption, like the lanes.
+    auto controls = area.removeFromTop (52);
+    auto layoutKnob = [&controls] (juce::Slider& knob, juce::Label& label)
+    {
+        auto column = controls.removeFromLeft (50);
+        label.setBounds (column.removeFromBottom (11));
+        knob.setBounds (column.withSizeKeepingCentre (44, column.getHeight()));
+    };
+    layoutKnob (semitoneKnob, semitoneLabel);
+    layoutKnob (centsKnob, centsLabel);
+    controls.removeFromLeft (20);
+    {
+        auto column = controls.removeFromLeft (110);
+        filterLabel.setBounds (column.removeFromBottom (11));
+        filterTypeBox.setBounds (column.withSizeKeepingCentre (106, 24));
+    }
+    controls.removeFromLeft (6);
+    layoutKnob (cutoffKnob, cutoffLabel);
+    layoutKnob (resonanceKnob, resonanceLabel);
     area.removeFromTop (4);
 
     auto bottom = area.removeFromBottom (22);
