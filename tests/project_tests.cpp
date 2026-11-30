@@ -39,6 +39,8 @@ static void testRoundTrip()
     state.tracks[2] = { loop, { 0.0, 88200.0, 22050.0, 66150.0, true }, sampler::NoteValue::sixteenth, 32, 0x80000001u, true, -12.5f, 0.75f };
     state.tracks[3].volumeDb = sampler::kMinVolumeDb; // silent
     state.tracks[3].pan = -1.0f;
+    state.tracks[0].name = "Kick";
+    state.tracks[2].name = "  Break\nloop  "; // cleaned on save: one line, trimmed
 
     const auto folder = project::withExtension (scratch.getChildFile ("My Beat"));
     CHECK (folder.getFileName() == "My Beat.sampler");
@@ -67,6 +69,9 @@ static void testRoundTrip()
     CHECK (t0.numSteps == 4);
     CHECK (t0.stepMask == 0b1011u);
     CHECK (! t0.muted);
+    CHECK (t0.name == "Kick");
+    CHECK (back.tracks[1].name.isEmpty());
+    CHECK (back.tracks[2].name == "Break loop");
     CHECK (juce::approximatelyEqual (t0.volumeDb, 0.0f));
     CHECK (juce::approximatelyEqual (t0.pan, 0.0f));
 
@@ -138,6 +143,13 @@ static void testErrors()
     CHECK (juce::approximatelyEqual (state.tracks[0].volumeDb, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[0].pan, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[1].volumeDb, 0.0f));
+    CHECK (state.tracks[0].name.isEmpty()); // no name saved: shows "Track 1"
+    CHECK (project::displayTrackName (0, state.tracks[0].name) == "Track 1");
+    CHECK (project::displayTrackName (3, "Snare") == "Snare");
+
+    // Names are limited in length.
+    CHECK (project::cleanTrackName (juce::String::repeatedString ("x", 100)).length() == project::maxTrackNameLength);
+    CHECK (project::cleanTrackName ("   ").isEmpty());
 
     // Out-of-range volume and pan are clamped.
     odd.getChildFile ("project.json").replaceWithText (R"({"version":1,"tracks":[{"volumeDb":40,"pan":-3}]})");

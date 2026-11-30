@@ -21,6 +21,7 @@ struct TrackState
     bool muted = false;
     float volumeDb = sampler::kDefaultVolumeDb; // missing in older projects: 0 dB
     float pan = 0.0f;                           // missing in older projects: centre
+    juce::String name;                          // empty = default "Track N"
 };
 
 struct ProjectState
@@ -47,4 +48,10 @@ juce::String load (const juce::File& folder, ProjectState& state);
 
 // Makes sure a chosen path ends in ".sampler".
 juce::File withExtension (const juce::File& chosen);
+
+// Track names: one line, trimmed, at most maxTrackNameLength characters.
+// An empty name shows as the default "Track N".
+constexpr int maxTrackNameLength = 32;
+juce::String cleanTrackName (const juce::String& name);
+juce::String displayTrackName (int track, const juce::String& name);
 } // namespace project
