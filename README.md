@@ -80,6 +80,8 @@ src/ui/      Transport bar, loop editor, lanes, Settings window
 src/         App entry point, main window, persistent settings
 tests/       Unit tests for src/core, a recorder round-trip test (WAV at 16/24/32-bit), and project save/load tests
 src/project/ Project save/load (.sampler folders)
+assets/icon/ App icon: icon.svg source, icon-1024.png (used by the build), Sampler.icns
+tools/      make_icon.py regenerates the icon PNG and .icns from icon.svg
 .github/     CI: build, test and package a DMG on macos-15
 ```
 
