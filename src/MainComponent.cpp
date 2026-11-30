@@ -63,6 +63,7 @@ MainComponent::MainComponent()
             engine.setVolumeDb (index, volumeDb);
             engine.setPan (index, pan);
         };
+        lanes[(size_t) i]->onNameChanged = [this] (int index, const juce::String& name) { trackNameChanged (index, name); };
         addAndMakeVisible (*lanes[(size_t) i]);
     }
 
@@ -265,6 +266,7 @@ void MainComponent::selectTrack (int index)
     selectedTrack = index;
     trackTabs[(size_t) index].setToggleState (true, juce::dontSendNotification);
     loopEditor.setTrackIndex (index);
+    loopEditor.setTrackName (project::displayTrackName (index, lanes[(size_t) index]->getTrackName()));
 
     for (int i = 0; i < sampler::kNumTracks; ++i)
         lanes[(size_t) i]->setSelected (i == index);
@@ -296,7 +298,7 @@ void MainComponent::openSettings()
 
 void MainComponent::loadSample()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Load a sample into Track " + juce::String (selectedTrack + 1),
+    fileChooser = std::make_unique<juce::FileChooser> ("Load a sample into " + project::displayTrackName (selectedTrack, lanes[(size_t) selectedTrack]->getTrackName()),
                                                        juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                        "*.wav;*.aif;*.aiff");
 
@@ -307,6 +309,15 @@ void MainComponent::loadSample()
                                   if (file.existsAsFile())
                                       loadIntoTrack (track, file);
                               });
+}
+
+void MainComponent::trackNameChanged (int track, const juce::String& name)
+{
+    const auto display = project::displayTrackName (track, name);
+    trackTabs[(size_t) track].setButtonText (display);
+    trackTabs[(size_t) track].setTooltip (display + " (double-click its name in the lane to rename)");
+    if (track == selectedTrack)
+        loopEditor.setTrackName (display);
 }
 
 void MainComponent::loadIntoTrack (int track, const juce::File& file)
@@ -390,6 +401,8 @@ void MainComponent::resetTracks()
         trackFiles[(size_t) i] = juce::File();
         lanes[(size_t) i]->setSampleName ({});
         lanes[(size_t) i]->setState (sampler::NoteValue::sixteenth, 16, 0, false);
+        lanes[(size_t) i]->setTrackName ({});
+        trackNameChanged (i, {});
     }
 
     transport.setBpm (120.0);
@@ -454,6 +467,7 @@ ProjectState MainComponent::captureProject() const
         t.filterType = engine.getFilterType (i);
         t.filterCutoff = engine.getFilterCutoff (i);
         t.filterResonance = engine.getFilterResonance (i);
+        t.name = lane.getTrackName();
     }
 
     return state;
@@ -474,6 +488,8 @@ juce::String MainComponent::applyProject (const juce::File& folder)
         lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan);
         engine.setPitch (i, t.pitchSemitones, t.pitchCents);
         engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
+        lanes[(size_t) i]->setTrackName (t.name);
+        trackNameChanged (i, t.name);
 
         if (t.sample == juce::File())
             continue;

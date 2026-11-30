@@ -28,6 +28,7 @@ struct TrackState
     sampler::FilterType filterType = sampler::FilterType::off;
     float filterCutoff = sampler::kDefaultCutoffHz;
     float filterResonance = sampler::kDefaultResonance;
+    juce::String name;                          // empty = default "Track N"
 };
 
 struct ProjectState
@@ -54,4 +55,10 @@ juce::String load (const juce::File& folder, ProjectState& state);
 
 // Makes sure a chosen path ends in ".sampler".
 juce::File withExtension (const juce::File& chosen);
+
+// Track names: one line, trimmed, at most maxTrackNameLength characters.
+// An empty name shows as the default "Track N".
+constexpr int maxTrackNameLength = 32;
+juce::String cleanTrackName (const juce::String& name);
+juce::String displayTrackName (int track, const juce::String& name);
 } // namespace project

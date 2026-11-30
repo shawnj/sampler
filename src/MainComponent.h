@@ -63,6 +63,7 @@ private:
     void openSettings();
     void loadSample();
     void loadIntoTrack (int track, const juce::File& file);
+    void trackNameChanged (int track, const juce::String& name);
     void previewTrack();
     void updateMidiMap (const sampler::MidiMap& map);
     void pushPattern (int track);

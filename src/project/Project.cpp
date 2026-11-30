@@ -89,6 +89,16 @@ juce::String storeSample (const juce::File& sample, const juce::File& folder, in
 }
 } // namespace
 
+juce::String cleanTrackName (const juce::String& name)
+{
+    return name.replaceCharacters ("\r\n\t", "   ").trim().substring (0, maxTrackNameLength).trim();
+}
+
+juce::String displayTrackName (int track, const juce::String& name)
+{
+    return name.isNotEmpty() ? name : "Track " + juce::String (track + 1);
+}
+
 juce::File withExtension (const juce::File& chosen)
 {
     return chosen.hasFileExtension (extension) ? chosen : chosen.withFileExtension (extension);
@@ -134,6 +144,8 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("filterType", filterTypeName (t.filterType));
         o->setProperty ("filterCutoffHz", t.filterCutoff);
         o->setProperty ("filterResonance", t.filterResonance);
+        if (const auto name = cleanTrackName (t.name); name.isNotEmpty())
+            o->setProperty ("name", name);
         tracks.add (juce::var (o));
     }
     root->setProperty ("tracks", tracks);
@@ -186,6 +198,7 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.filterType = filterTypeFromName (v.getProperty ("filterType", "off").toString());
             t.filterCutoff = sampler::clampCutoff ((float) v.getProperty ("filterCutoffHz", sampler::kDefaultCutoffHz));
             t.filterResonance = sampler::clampResonance ((float) v.getProperty ("filterResonance", sampler::kDefaultResonance));
+            t.name = cleanTrackName (v.getProperty ("name", {}).toString());
         }
     }
 

@@ -34,9 +34,11 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     auto setUpKnob = [this] (Knob& knob, double resetValue, const juce::String& tooltip)
     {
         knob.setDoubleClickReturnValue (true, resetValue);
-        knob.setPopupDisplayEnabled (true, true, nullptr);
         knob.setTooltip (tooltip);
         knob.setColour (juce::Slider::rotarySliderFillColourId, waveColour);
+        // The caption shows the value while the mouse is over the knob or dragging it.
+        knob.onDragEnd = [this] { updateKnobCaptions(); };
+        knob.addMouseListener (this, false);
         addAndMakeVisible (knob);
     };
 
@@ -47,7 +49,7 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
         return (n > 0 ? "+" : "") + juce::String (n) + " st";
     };
     setUpKnob (semitoneKnob, 0.0, "Pitch in semitones, -24 to +24 (double-click for 0). Higher pitch also plays shorter.");
-    semitoneKnob.onValueChange = [this] { pitchChanged(); };
+    semitoneKnob.onValueChange = [this] { pitchChanged(); updateKnobCaptions(); };
 
     centsKnob.setRange (-sampler::kMaxPitchCents, sampler::kMaxPitchCents, 1.0);
     centsKnob.textFromValueFunction = [] (double c)
@@ -56,7 +58,7 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
         return (n > 0 ? "+" : "") + juce::String (n) + " ct";
     };
     setUpKnob (centsKnob, 0.0, "Fine tune in cents, -100 to +100 (double-click for 0)");
-    centsKnob.onValueChange = [this] { pitchChanged(); };
+    centsKnob.onValueChange = [this] { pitchChanged(); updateKnobCaptions(); };
 
     // Cutoff on a log scale, so each octave gets the same knob travel.
     const auto minHz = (double) sampler::kMinCutoffHz, maxHz = (double) sampler::kMaxCutoffHz;
@@ -70,12 +72,12 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
                             : juce::String (juce::roundToInt (hz)) + " Hz";
     };
     setUpKnob (cutoffKnob, sampler::kDefaultCutoffHz, "Filter cutoff, 20 Hz to 20 kHz (double-click for 1 kHz)");
-    cutoffKnob.onValueChange = [this] { filterChanged(); };
+    cutoffKnob.onValueChange = [this] { filterChanged(); updateKnobCaptions(); };
 
     resonanceKnob.setRange (0.0, 1.0, 0.01);
     resonanceKnob.textFromValueFunction = [] (double r) { return juce::String (juce::roundToInt (r * 100.0)) + "%"; };
     setUpKnob (resonanceKnob, sampler::kDefaultResonance, "Filter resonance (double-click for none)");
-    resonanceKnob.onValueChange = [this] { filterChanged(); };
+    resonanceKnob.onValueChange = [this] { filterChanged(); updateKnobCaptions(); };
 
     filterTypeBox.addItem ("Off", 1 + (int) sampler::FilterType::off);
     filterTypeBox.addItem ("Low-pass", 1 + (int) sampler::FilterType::lowPass);
@@ -112,6 +114,23 @@ void LoopEditor::refreshSoundControls()
     cutoffKnob.setAlpha (filterOn ? 1.0f : 0.4f);
     resonanceKnob.setAlpha (filterOn ? 1.0f : 0.4f);
 }
+
+void LoopEditor::updateKnobCaptions (const juce::Component* leaving)
+{
+    auto caption = [leaving] (juce::Slider& knob, juce::Label& label, const char* name)
+    {
+        const bool showValue = knob.isMouseButtonDown() || (&knob != leaving && knob.isMouseOver());
+        label.setText (showValue ? knob.getTextFromValue (knob.getValue()) : juce::String (name),
+                       juce::dontSendNotification);
+    };
+    caption (semitoneKnob, semitoneLabel, "Pitch");
+    caption (centsKnob, centsLabel, "Fine");
+    caption (cutoffKnob, cutoffLabel, "Cutoff");
+    caption (resonanceKnob, resonanceLabel, "Res");
+}
+
+void LoopEditor::mouseEnter (const juce::MouseEvent&) { updateKnobCaptions(); }
+void LoopEditor::mouseExit (const juce::MouseEvent& e) { updateKnobCaptions (e.eventComponent); }
 
 void LoopEditor::pitchChanged()
 {
@@ -273,18 +292,24 @@ LoopEditor::Marker LoopEditor::markerAt (juce::Point<float> p) const
 
 void LoopEditor::mouseMove (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+        return; // a knob's event (we listen to them for their captions)
+
     setMouseCursor (markerAt (e.position) != Marker::none ? juce::MouseCursor::LeftRightResizeCursor
                                                           : juce::MouseCursor::NormalCursor);
 }
 
 void LoopEditor::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent != this)
+        return;
+
     dragging = markerAt (e.position);
 }
 
 void LoopEditor::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragging == Marker::none)
+    if (e.eventComponent != this || dragging == Marker::none)
         return;
 
     auto r = engine.getRegion (trackIndex);
@@ -318,6 +343,7 @@ void LoopEditor::mouseDrag (const juce::MouseEvent& e)
 void LoopEditor::mouseUp (const juce::MouseEvent&)
 {
     dragging = Marker::none;
+    updateKnobCaptions();
 }
 
 void LoopEditor::resized()
@@ -378,8 +404,7 @@ void LoopEditor::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colours::white.withAlpha (0.5f));
         g.setFont (juce::FontOptions (15.0f));
-        g.drawText ("Track " + juce::String (trackIndex + 1)
-                        + ": no sample loaded. Click Load, or drop a WAV or AIFF file here.",
+        g.drawText (trackName + ": no sample loaded. Click Load, or drop a WAV or AIFF file here.",
                     waveformArea, juce::Justification::centred);
         return;
     }

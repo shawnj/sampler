@@ -21,6 +21,7 @@ public:
 
     void setTrackIndex (int index);
     int getTrackIndex() const { return trackIndex; }
+    void setTrackName (const juce::String& name) { trackName = name; repaint(); }
 
     // Re-read the track's sample (after a load).
     void sampleChanged();
@@ -34,6 +35,8 @@ public:
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent& e) override;
+    void mouseEnter (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent& e) override;
 
     std::function<void()> onPreview;
 
@@ -44,6 +47,7 @@ private:
     void refreshSoundControls();
     void pitchChanged();
     void filterChanged();
+    void updateKnobCaptions (const juce::Component* leaving = nullptr);
     void updateLabels();
     float frameToX (double frame) const;
     double xToFrame (float x) const;
@@ -52,6 +56,7 @@ private:
 
     SamplerEngine& engine;
     int trackIndex = 0;
+    juce::String trackName { "Track 1" };
 
     std::shared_ptr<const SampleData> sample;
     std::vector<std::pair<float, float>> peaks; // min/max per pixel column

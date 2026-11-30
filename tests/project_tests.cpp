@@ -46,6 +46,8 @@ static void testRoundTrip()
     state.tracks[2].filterResonance = 0.4f;
     state.tracks[3].pitchSemitones = 24.0f;
     state.tracks[3].filterType = sampler::FilterType::highPass;
+    state.tracks[0].name = "Kick";
+    state.tracks[2].name = "  Break\nloop  "; // cleaned on save: one line, trimmed
 
     const auto folder = project::withExtension (scratch.getChildFile ("My Beat"));
     CHECK (folder.getFileName() == "My Beat.sampler");
@@ -74,6 +76,9 @@ static void testRoundTrip()
     CHECK (t0.numSteps == 4);
     CHECK (t0.stepMask == 0b1011u);
     CHECK (! t0.muted);
+    CHECK (t0.name == "Kick");
+    CHECK (back.tracks[1].name.isEmpty());
+    CHECK (back.tracks[2].name == "Break loop");
     CHECK (juce::approximatelyEqual (t0.volumeDb, 0.0f));
     CHECK (juce::approximatelyEqual (t0.pan, 0.0f));
 
@@ -158,6 +163,13 @@ static void testErrors()
     CHECK (juce::approximatelyEqual (state.tracks[0].volumeDb, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[0].pan, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[1].volumeDb, 0.0f));
+    CHECK (state.tracks[0].name.isEmpty()); // no name saved: shows "Track 1"
+    CHECK (project::displayTrackName (0, state.tracks[0].name) == "Track 1");
+    CHECK (project::displayTrackName (3, "Snare") == "Snare");
+
+    // Names are limited in length.
+    CHECK (project::cleanTrackName (juce::String::repeatedString ("x", 100)).length() == project::maxTrackNameLength);
+    CHECK (project::cleanTrackName ("   ").isEmpty());
 
     // ...and with no pitch change and the filter off.
     state.tracks[0].pitchSemitones = 5.0f;

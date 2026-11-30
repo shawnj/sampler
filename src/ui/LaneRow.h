@@ -20,6 +20,11 @@ public:
     void flash();                    // brief highlight, e.g. on MIDI note-on
     void setSampleName (const juce::String& name);
 
+    // The track's own name; empty means the default "Track N". Double-click
+    // the name in the lane to edit it.
+    juce::String getTrackName() const { return customName; }
+    void setTrackName (const juce::String& name);
+
     sampler::NoteValue getNoteValue() const { return noteValue; }
     int getNumSteps() const { return (int) steps.size(); }
     bool isStepOn (int step) const { return steps[(size_t) step]; }
@@ -39,6 +44,11 @@ public:
     std::function<void (int trackIndex)> onPatternChanged;
     std::function<void (int trackIndex, bool muted)> onMuteChanged;
     std::function<void (int trackIndex, float volumeDb, float pan)> onMixChanged;
+    std::function<void (int trackIndex, const juce::String& name)> onNameChanged;
+
+    void mouseEnter (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
 
 private:
     class StepGrid final : public juce::Component
@@ -60,6 +70,7 @@ private:
     void setNoteValue (sampler::NoteValue nv);
     void patternChanged();
     void mixChanged();
+    void updateKnobCaptions (const juce::Component* leaving = nullptr);
 
     const int track;
     bool selected = false;
@@ -69,7 +80,8 @@ private:
     sampler::NoteValue noteValue = sampler::NoteValue::sixteenth;
     std::vector<bool> steps;
 
-    juce::Label nameLabel;
+    juce::String customName;
+    juce::Label nameLabel, sampleLabel;
     StepGrid grid { *this };
     juce::ComboBox noteValueBox;
     juce::TextButton muteButton { "M" };
