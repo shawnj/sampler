@@ -47,6 +47,7 @@ juce_add_gui_app(Sampler
     PRODUCT_NAME "Sampler"
     COMPANY_NAME "Sampler"
     BUNDLE_ID "io.github.shawnj.sampler"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/icon-1024.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Sampler records audio from your input device into a track."
     NEEDS_WEB_BROWSER FALSE
