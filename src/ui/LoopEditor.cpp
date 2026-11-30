@@ -36,6 +36,7 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
         knob.setDoubleClickReturnValue (true, resetValue);
         knob.setTooltip (tooltip);
         knob.setColour (juce::Slider::rotarySliderFillColourId, waveColour);
+        knob.setLookAndFeel (&knobLook);
         // The caption shows the value while the mouse is over the knob or dragging it.
         knob.onDragEnd = [this] { updateKnobCaptions(); };
         knob.addMouseListener (this, false);
@@ -358,12 +359,12 @@ void LoopEditor::resized()
     area.removeFromTop (4);
 
     // Sound controls: each knob sits above its caption, like the lanes.
-    auto controls = area.removeFromTop (42);
+    auto controls = area.removeFromTop (52);
     auto layoutKnob = [&controls] (juce::Slider& knob, juce::Label& label)
     {
-        auto column = controls.removeFromLeft (44);
+        auto column = controls.removeFromLeft (50);
         label.setBounds (column.removeFromBottom (11));
-        knob.setBounds (column.withSizeKeepingCentre (36, column.getHeight()));
+        knob.setBounds (column.withSizeKeepingCentre (44, column.getHeight()));
     };
     layoutKnob (semitoneKnob, semitoneLabel);
     layoutKnob (centsKnob, centsLabel);

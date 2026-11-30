@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/SamplerEngine.h"
+#include "ui/KnobLook.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -69,6 +70,7 @@ private:
     juce::Label startLabel, endLabel, fileLabel;
 
     using Knob = juce::Slider;
+    KnobLook knobLook; // declared before the knobs so it outlives them
     Knob semitoneKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     Knob centsKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     Knob cutoffKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };

@@ -673,7 +673,7 @@ void MainComponent::resized()
     area.removeFromTop (6);
 
     // Lanes take a fixed height at the bottom; the loop editor gets the rest.
-    constexpr int laneHeight = 48, laneGap = 8;
+    constexpr int laneHeight = 62, laneGap = 8;
     auto lanesArea = area.removeFromBottom (sampler::kNumTracks * (laneHeight + laneGap));
     area.removeFromBottom (6);
     loopEditor.setBounds (area);

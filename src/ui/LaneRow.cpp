@@ -79,6 +79,7 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     volumeKnob.onValueChange = [this] { mixChanged(); updateKnobCaptions(); };
     volumeKnob.onDragEnd = [this] { updateKnobCaptions(); };
     volumeKnob.addMouseListener (this, false);
+    volumeKnob.setLookAndFeel (&knobLook);
     addAndMakeVisible (volumeKnob);
 
     // Pan: hard left .. hard right, constant power.
@@ -95,6 +96,7 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     panKnob.onValueChange = [this] { mixChanged(); updateKnobCaptions(); };
     panKnob.onDragEnd = [this] { updateKnobCaptions(); };
     panKnob.addMouseListener (this, false);
+    panKnob.setLookAndFeel (&knobLook);
     addAndMakeVisible (panKnob);
 
     // Captions under the knobs: "Vol" / "Pan", or the value while the mouse is
@@ -273,14 +275,14 @@ void LaneRow::resized()
     // Each knob sits above its caption.
     auto layoutKnob = [&area] (juce::Slider& knob, juce::Label& label)
     {
-        auto column = area.removeFromRight (44);
+        auto column = area.removeFromRight (50);
         label.setBounds (column.removeFromBottom (11));
         knob.setBounds (column);
     };
     layoutKnob (panKnob, panLabel);
     layoutKnob (volumeKnob, volumeLabel);
     area.removeFromRight (6);
-    stepsSlider.setBounds (area.removeFromRight (100));
+    stepsSlider.setBounds (area.removeFromRight (100).withSizeKeepingCentre (100, 26));
     area.removeFromRight (6);
     noteValueBox.setBounds (area.removeFromRight (80).withSizeKeepingCentre (80, 24));
     area.removeFromRight (10);
