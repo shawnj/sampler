@@ -37,22 +37,30 @@ juce::String SamplerEngine::loadFile (int track, const juce::File& file)
     if (! reader->read (&data->buffer, 0, length, 0, true, channels > 1))
         return "Could not read the audio in " + file.getFileName() + ".";
 
+    setSample (track, std::move (data));
+    return {};
+}
+
+void SamplerEngine::setSample (int track, std::shared_ptr<const SampleData> sample)
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return;
+
+    const double length = sample != nullptr ? (double) sample->getLength() : 0.0;
     std::shared_ptr<const SampleData> old;
     {
         const juce::SpinLock::ScopedLockType sl (lock);
         auto& t = tracks[(size_t) track];
         old = std::move (t.sample);
-        t.sample = data;
+        t.sample = std::move (sample);
         t.voice.kill();
         t.start = 0.0;
-        t.end = (double) length;
+        t.end = length;
         t.loopStart = 0.0;
-        t.loopEnd = (double) length;
+        t.loopEnd = length;
         t.playPosition = -1.0;
     }
-    // `old` is released here, on the message thread.
-
-    return {};
+    // `old` is released here, never on the audio thread.
 }
 
 void SamplerEngine::clearTrack (int track)

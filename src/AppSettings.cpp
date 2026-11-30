@@ -74,6 +74,52 @@ void AppSettings::setMidiMap (const sampler::MidiMap& map)
     props().saveIfNeeded();
 }
 
+exporter::Options AppSettings::getExportOptions() const
+{
+    exporter::Options o;
+    o.format = props().getValue ("exportFormat") == "aiff" ? exporter::Format::aiff : exporter::Format::wav;
+
+    const auto bits = props().getIntValue ("exportBitDepth", o.bitDepth);
+    if (exporter::bitDepthsFor (o.format).contains (bits))
+        o.bitDepth = bits;
+
+    const auto rate = props().getDoubleValue ("exportSampleRate", o.sampleRate);
+    if (rate >= 8000.0 && rate <= 192000.0)
+        o.sampleRate = rate;
+
+    const auto bars = props().getIntValue ("exportBars", 0);
+    o.bars = bars <= 0 ? 0 : sampler::clampExportBars (bars);
+    o.stems = props().getBoolValue ("exportStems", false);
+    o.ringOut = props().getBoolValue ("exportRingOut", false);
+    return o;
+}
+
+void AppSettings::setExportOptions (const exporter::Options& o)
+{
+    props().setValue ("exportFormat", o.format == exporter::Format::aiff ? "aiff" : "wav");
+    props().setValue ("exportBitDepth", o.bitDepth);
+    props().setValue ("exportSampleRate", o.sampleRate);
+    props().setValue ("exportBars", o.bars);
+    props().setValue ("exportStems", o.stems);
+    props().setValue ("exportRingOut", o.ringOut);
+    props().saveIfNeeded();
+}
+
+juce::File AppSettings::getExportFolder() const
+{
+    const auto path = props().getValue ("exportFolder");
+    if (path.isNotEmpty() && juce::File::isAbsolutePath (path) && juce::File (path).isDirectory())
+        return juce::File (path);
+
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Sampler").getChildFile ("Exports");
+}
+
+void AppSettings::setExportFolder (const juce::File& folder)
+{
+    props().setValue ("exportFolder", folder.getFullPathName());
+    props().saveIfNeeded();
+}
+
 std::unique_ptr<juce::XmlElement> AppSettings::getAudioDeviceState() const
 {
     return props().getXmlValue (audioDeviceStateKey.toString());

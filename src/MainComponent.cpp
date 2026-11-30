@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 
 #include "Timing.h"
+#include "ui/ExportComponent.h"
 #include "ui/SettingsComponent.h"
 
 namespace
@@ -18,6 +19,7 @@ MainComponent::MainComponent()
     // Transport
     transport.onSettings = [this] { openSettings(); };
     transport.onLoad = [this] { loadSample(); };
+    transport.onExport = [this] { openExport(); };
     transport.onProject = [this] (juce::Component& button) { showProjectMenu (button); };
     transport.onPlayStateChanged = [this] (bool shouldPlay)
     {
@@ -89,7 +91,7 @@ MainComponent::MainComponent()
     deviceManager.addChangeListener (this);
 
     setWantsKeyboardFocus (true);
-    setSize (1100, 720);
+    setSize (1100, 860);
     startTimerHz (30);
 
     // Reopen the project from last time, if it still exists.
@@ -108,6 +110,8 @@ MainComponent::~MainComponent()
 
     if (settingsWindow != nullptr)
         delete settingsWindow.getComponent();
+    if (exportWindow != nullptr)
+        delete exportWindow.getComponent();
 }
 
 // ---------------------------------------------------------------------------
@@ -683,4 +687,172 @@ void MainComponent::resized()
         lanesArea.removeFromTop (laneGap);
         lane->setBounds (lanesArea.removeFromTop (laneHeight));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Export
+
+namespace
+{
+// Renders on a worker thread behind a progress window with a Cancel button.
+class ExportJob final : public juce::ThreadWithProgressWindow
+{
+public:
+    ExportJob (exporter::Pattern p, exporter::Options o, juce::File f, juce::Component* owner)
+        : juce::ThreadWithProgressWindow ("Exporting...", true, true, 10000, {}, owner),
+          pattern (std::move (p)), options (o), file (std::move (f))
+    {
+        setStatusMessage ("Rendering " + exporter::mixFileFor (file, options.format).getFileName());
+    }
+
+    void run() override
+    {
+        error = exporter::exportPattern (pattern, options, file, result, [this] (double fraction)
+        {
+            setProgress (fraction);
+            return ! threadShouldExit();
+        });
+    }
+
+    void threadComplete (bool userPressedCancel) override
+    {
+        if (userPressedCancel || result.cancelled)
+        {
+            // exportPattern removed the partial files.
+        }
+        else if (error.isNotEmpty())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Export failed", error);
+        }
+        else if (! result.files.isEmpty())
+        {
+            const auto mix = result.files.getFirst();
+            juce::String text = "Saved " + mix.getFileName();
+            if (result.files.size() > 1)
+                text << " and " << (result.files.size() - 1) << (result.files.size() == 2 ? " stem" : " stems");
+            text << " to " << mix.getParentDirectory().getFullPathName() << ".";
+
+            if (result.clipped (options))
+                text << "\n\nThe mix peaks at +" << juce::String (juce::Decibels::gainToDecibels (result.peak), 1)
+                        << " dB, so it clips. Turn some tracks down, or export as 32-bit float WAV.";
+
+            const auto box = juce::MessageBoxOptions()
+                                 .withIconType (result.clipped (options) ? juce::MessageBoxIconType::WarningIcon
+                                                                         : juce::MessageBoxIconType::InfoIcon)
+                                 .withTitle ("Export finished")
+                                 .withMessage (text)
+                                 .withButton ("Show in Finder", 1)
+                                 .withButton ("OK", 0);
+
+            juce::AlertWindow::showAsync (box, [mix] (int choice)
+            {
+                if (choice == 1)
+                    mix.revealToUser();
+            });
+        }
+
+        delete this;
+    }
+
+private:
+    exporter::Pattern pattern;
+    exporter::Options options;
+    juce::File file;
+    exporter::Result result;
+    juce::String error;
+};
+} // namespace
+
+exporter::Pattern MainComponent::capturePattern() const
+{
+    exporter::Pattern p;
+    p.bpm = transport.getBpm();
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        auto& t = p.tracks[(size_t) i];
+        const auto& lane = *lanes[(size_t) i];
+
+        // Samples are immutable once loaded, so sharing them with the worker is safe.
+        t.sample = engine.getSample (i);
+        t.region = engine.getRegion (i);
+        t.volumeDb = lane.getVolumeDb();
+        t.pan = lane.getPan();
+        t.pitchSemitones = engine.getPitchSemitones (i);
+        t.pitchCents = engine.getPitchCents (i);
+        t.filterType = engine.getFilterType (i);
+        t.filterCutoff = engine.getFilterCutoff (i);
+        t.filterResonance = engine.getFilterResonance (i);
+        t.noteValue = lane.getNoteValue();
+        t.numSteps = lane.getNumSteps();
+        t.stepMask = lane.getStepMask();
+        t.muted = lane.isMuted();
+        t.name = project::displayTrackName (i, lane.getTrackName());
+    }
+
+    return p;
+}
+
+void MainComponent::openExport()
+{
+    if (exportWindow != nullptr)
+    {
+        exportWindow->toFront (true);
+        return;
+    }
+
+    auto content = std::make_unique<ExportComponent> (settings.getExportOptions(), [this] { return capturePattern(); });
+    content->onExport = [this] (const exporter::Options& options)
+    {
+        settings.setExportOptions (options);
+        if (exportWindow != nullptr)
+            exportWindow->exitModalState (0);
+        chooseExportFile (options);
+    };
+    content->onCancel = [this]
+    {
+        if (exportWindow != nullptr)
+            exportWindow->exitModalState (0);
+    };
+    content->setSize (ExportComponent::preferredWidth, ExportComponent::preferredHeight);
+
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (content.release());
+    options.dialogTitle = "Export Pattern";
+    options.dialogBackgroundColour = getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId);
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.componentToCentreAround = this;
+
+    exportWindow = options.launchAsync();
+}
+
+void MainComponent::chooseExportFile (const exporter::Options& options)
+{
+    const auto folder = settings.getExportFolder();
+    folder.createDirectory();
+
+    const auto name = projectFolder != juce::File() ? projectFolder.getFileNameWithoutExtension() : juce::String ("Pattern");
+    const auto ext = juce::String (exporter::extension (options.format));
+    const auto suggested = folder.getChildFile (name + ext);
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Export pattern as " + ext.substring (1).toUpperCase(), suggested,
+                                                       options.format == exporter::Format::aiff ? "*.aif;*.aiff" : "*.wav");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this, options] (const juce::FileChooser& chooser)
+                              {
+                                  const auto chosen = chooser.getResult();
+                                  if (chosen == juce::File())
+                                      return;
+
+                                  settings.setExportFolder (chosen.getParentDirectory());
+                                  runExport (options, chosen);
+                              });
+}
+
+void MainComponent::runExport (const exporter::Options& options, const juce::File& file)
+{
+    // The job deletes itself when it finishes.
+    (new ExportJob (capturePattern(), options, file, this))->launchThread();
 }

@@ -4,6 +4,7 @@
 #include "MidiMap.h"
 #include "engine/Recorder.h"
 #include "engine/SamplerEngine.h"
+#include "engine/PatternExporter.h"
 #include "project/Project.h"
 #include "ui/LaneRow.h"
 #include "ui/LoopEditor.h"
@@ -16,7 +17,7 @@
 #include <memory>
 
 // The main window's content: transport bar, track tabs, loop editor and the
-// four drum-player lanes. It also owns the audio device and MIDI input.
+// six drum-player lanes. It also owns the audio device and MIDI input.
 //
 // The audio callback advances the step sequencer, renders the sampler engine
 // with the steps at exact frames, and meters the input.
@@ -37,7 +38,7 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
-    // Loads up to four files into Tracks 1-4, in order, or opens a .sampler
+    // Loads up to six files into Tracks 1-6, in order, or opens a .sampler
     // project folder (command line / Finder "Open With").
     void loadFilesIntoTracks (const juce::StringArray& files);
 
@@ -65,6 +66,11 @@ private:
     void loadIntoTrack (int track, const juce::File& file);
     void trackNameChanged (int track, const juce::String& name);
     void previewTrack();
+    // Export
+    void openExport();
+    exporter::Pattern capturePattern() const;
+    void chooseExportFile (const exporter::Options& options);
+    void runExport (const exporter::Options& options, const juce::File& file);
     void updateMidiMap (const sampler::MidiMap& map);
     void pushPattern (int track);
     // Projects
@@ -97,7 +103,7 @@ private:
     juce::File projectFolder;                                  // invalid = unsaved project
     std::array<juce::File, sampler::kNumTracks> trackFiles;    // source file of each track's sample
 
-    juce::Component::SafePointer<juce::DialogWindow> settingsWindow;
+    juce::Component::SafePointer<juce::DialogWindow> settingsWindow, exportWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     // Shared between threads.

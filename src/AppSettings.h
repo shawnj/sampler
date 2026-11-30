@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiMap.h"
+#include "engine/PatternExporter.h"
 
 #include <juce_data_structures/juce_data_structures.h>
 
@@ -21,6 +22,12 @@ public:
 
     sampler::MidiMap getMidiMap() const;
     void setMidiMap (const sampler::MidiMap& map);
+
+    // The choices made in the Export window last time, and where files went.
+    exporter::Options getExportOptions() const;
+    void setExportOptions (const exporter::Options& options);
+    juce::File getExportFolder() const;
+    void setExportFolder (const juce::File& folder);
 
     // Audio/MIDI device setup as produced by AudioDeviceManager::createStateXml().
     std::unique_ptr<juce::XmlElement> getAudioDeviceState() const;

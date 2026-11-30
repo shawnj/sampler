@@ -1,16 +1,17 @@
 # Sampler
 
-A 4-track sampler and step sequencer for Apple silicon Macs, built with C++20 and [JUCE](https://juce.com).
+A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 and [JUCE](https://juce.com).
 
 ## Features
 
 Planned for 1.0:
 
-- 4 sample tracks, loaded from WAV or AIFF files or recorded from an audio input
+- 6 sample tracks, loaded from WAV or AIFF files or recorded from an audio input
 - A loop editor per track with start, end and loop markers, plus one-shot or loop playback
 - Per-track pitch (-24 to +24 semitones, plus fine tune in cents) and a filter (low-pass, high-pass or band-pass, with cutoff and resonance)
 - A drum player with one lane per track. Each lane has its own note value (1/4, 1/8 or 1/16) and step count (1 to 32).
-- MIDI input: notes 36 to 39 (C1 to D#1) trigger Tracks 1 to 4 by default. You can change the mapping in Settings.
+- Export the pattern to WAV or AIFF: a stereo mix, plus optional stems (one file per track)
+- MIDI input: notes 36 to 41 (C1 to F1) trigger Tracks 1 to 6 by default. You can change the mapping in Settings.
 - A Settings window for the audio input and output device, input channels, sample rate, buffer size, recording bit depth and MIDI input devices
 
 ### Status
@@ -29,13 +30,14 @@ Planned for 1.0:
 - **Set the region:** drag the blue Start and End markers, which sit along the bottom of the waveform.
 - **Loop:** turn on **Loop** to show the orange Loop Start and Loop End markers along the top. In loop mode, the track plays from Start to Loop End, then repeats the shaded loop.
 - **Pitch and filter:** under the track's toolbar, **Pitch** shifts the track in semitones and **Fine** in cents. Pitch works like a classic sampler, so higher also plays shorter. Pick a **Filter** type, then set **Cutoff** and **Res** (resonance). Changes apply while the track plays and glide smoothly, and double-clicking a knob resets it.
-- **Play:** click **Preview**, or play the track's MIDI note (36 to 39 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
+- **Play:** click **Preview**, or play the track's MIDI note (36 to 41 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
 - **Program a beat:** click steps in a lane to turn them on, or drag across steps to paint several. Set each lane's note value (4ths, 8ths, 16ths) and step count, then press **Play**. Lanes with different lengths cycle independently, so a 3-step lane against a 16-step lane gives a polyrhythm. **M** mutes a lane.
 - **Record:** choose your input device and channels, sample rate and bit depth in **Settings**, select a track, and click **Rec**. The button shows the elapsed time. Click it again to stop, and the take loads into that track, ready to trim and loop. Takes are saved as WAV files in `~/Music/Sampler/Recordings` (Settings has a **Show in Finder** button). The first time you record, macOS asks for microphone access.
-- **Projects:** use **Project** > New, Open, Save or Save As, or press Cmd+N, Cmd+O, Cmd+S or Cmd+Shift+S. A project is a `Name.sampler` folder (by default in `~/Music/Sampler/Projects`) holding `project.json` and copies of its samples. Copying the folder to another Mac takes everything with it. It saves samples, Start/End and loop markers, loop mode, lane patterns, note values, step counts, mutes, pitch, filter settings and BPM. The last project reopens when you start the app.
+- **Projects:** use **Project** > New, Open, Save or Save As, or press Cmd+N, Cmd+O, Cmd+S or Cmd+Shift+S. A project is a `Name.sampler` folder (by default in `~/Music/Sampler/Projects`) holding `project.json` and copies of its samples. Copying the folder to another Mac takes everything with it. It saves samples, Start/End and loop markers, loop mode, lane patterns, note values, step counts, mutes, volume, pan, track names, pitch, filter settings and BPM for all six tracks. Projects saved with four tracks open with Tracks 5 and 6 empty. The last project reopens when you start the app.
+- **Export:** click **Export** to render the pattern to a file. Pick WAV or AIFF, 16-bit, 24-bit or 32-bit, a sample rate, and a length: **One full pattern cycle** (until every lane is back at its first step, so the file loops seamlessly) or a number of bars (1 to 64). Turn on **stems** to also write one file per track that plays, named like `Beat - 2 Snare.wav`. Turn on **ring out** to let the last hits finish past the end. Export renders offline at the project BPM with volume, pan, pitch, filter and mutes applied, so it works while the app plays and sounds the same. Exports go to `~/Music/Sampler/Exports` by default. If the mix peaks above 0 dB in a 16-bit or 24-bit file, the app warns you; 32-bit float WAV never clips.
 - **Play/Stop:** press Space.
 - **Tempo:** change the BPM at any time; lanes stay in sync.
-- **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to four files into Tracks 1 to 4.
+- **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to six files into Tracks 1 to 6.
 
 ## Install a build
 

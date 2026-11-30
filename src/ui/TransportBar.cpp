@@ -9,6 +9,8 @@ TransportBar::TransportBar()
     settingsButton.onClick = [this] { if (onSettings) onSettings(); };
     loadButton.onClick = [this] { if (onLoad) onLoad(); };
     loadButton.setTooltip ("Load a WAV or AIFF file into the selected track");
+    exportButton.onClick = [this] { if (onExport) onExport(); };
+    exportButton.setTooltip ("Render the pattern to a WAV or AIFF file, with optional stems per track");
     projectButton.onClick = [this] { if (onProject) onProject (projectButton); };
     projectButton.setTooltip ("New, open and save projects");
 
@@ -33,7 +35,7 @@ TransportBar::TransportBar()
     recordButton.setTooltip ("Record from the audio input into the selected track. Click again to stop.");
     recordButton.onClick = [this] { if (onRecordChanged) onRecordChanged (recordButton.getToggleState()); };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &settingsButton, &projectButton, &loadButton, &playButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &settingsButton, &projectButton, &loadButton, &exportButton, &playButton,
                                                               &bpmLabel, &bpmSlider, &recordButton, &meter })
         addAndMakeVisible (c);
 }
@@ -88,6 +90,8 @@ void TransportBar::resized()
     projectButton.setBounds (area.removeFromLeft (80));
     area.removeFromLeft (6);
     loadButton.setBounds (area.removeFromLeft (70));
+    area.removeFromLeft (6);
+    exportButton.setBounds (area.removeFromLeft (70));
 
     meter.setBounds (area.removeFromRight (120).reduced (0, 6));
     area.removeFromRight (8);
