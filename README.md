@@ -4,12 +4,14 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 
 ## Features
 
-Planned for 1.0:
-
 - 6 sample tracks, loaded from WAV or AIFF files or recorded from an audio input
 - A loop editor per track with start, end and loop markers, plus one-shot or loop playback
+- Per-track volume and pan knobs, an editable track name, and a mute button on each lane
 - Per-track pitch (-24 to +24 semitones, plus fine tune in cents) and a filter (low-pass, high-pass or band-pass, with cutoff and resonance)
 - A drum player with one lane per track. Each lane has its own note value (1/4, 1/8 or 1/16), a pattern length of 1 or 2 bars, and a step count (1 to 32) for custom lengths.
+- A BPM transport (Space to play or stop) that keeps every lane in sync
+- Recording from an audio input at a chosen bit depth and sample rate, into a recordings folder you can change
+- Save and open projects (`.sampler` folders that hold their samples)
 - Export the pattern to WAV or AIFF: a stereo mix, plus optional stems (one file per track)
 - MIDI input: notes 36 to 41 (C1 to F1) trigger Tracks 1 to 6 by default. You can change the mapping in Settings.
 - A Settings window for the audio input and output device, input channels, sample rate, buffer size, recording bit depth and MIDI input devices
@@ -22,13 +24,15 @@ Planned for 1.0:
 | v0.2 | WAV/AIFF import, waveform view, start/end/loop markers, playback, MIDI triggering | Done |
 | v0.3 | Sequencer playback of the lanes, per-lane mute | Done |
 | v0.4 | Recording from audio input | Done |
-| v0.5 | Save/open projects, reopen last project | In review |
+| v0.5 | Save/open projects, reopen last project | Done |
+| Since v0.5 | App icon, volume/pan knobs, track names, pitch and filter, 6 tracks, export, 1 or 2 bar lanes, choosable recordings folder | Done |
 
 ## Using it
 
 - **Load a sample:** select a track tab and click **Load**, or drag a WAV or AIFF file onto the window. Dropping a file on a lane loads it into that lane's track.
 - **Set the region:** drag the blue Start and End markers, which sit along the bottom of the waveform.
 - **Loop:** turn on **Loop** to show the orange Loop Start and Loop End markers along the top. In loop mode, the track plays from Start to Loop End, then repeats the shaded loop.
+- **Volume, pan and names:** each lane has **Vol** and **Pan** knobs. Hover over a knob to see its value in the caption, and double-click it to reset (0 dB or centre). Double-click a lane's name to rename the track.
 - **Pitch and filter:** under the track's toolbar, **Pitch** shifts the track in semitones and **Fine** in cents. Pitch works like a classic sampler, so higher also plays shorter. Pick a **Filter** type, then set **Cutoff** and **Res** (resonance). Changes apply while the track plays and glide smoothly, and double-clicking a knob resets it.
 - **Play:** click **Preview**, or play the track's MIDI note (36 to 41 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
 - **Program a beat:** click steps in a lane to turn them on, or drag across steps to paint several. Set each lane's note value (4ths, 8ths, 16ths) and length (**1 bar** or **2 bars**), then press **Play**. Switching a lane from 1 to 2 bars copies bar 1 into bar 2 so you can vary it; switching back to 1 bar keeps bar 1. A line in the grid marks where bar 2 starts. You can also set the step count by hand, which shows the length as **Custom**. Lanes with different lengths cycle independently, so a 3-step lane against a 16-step lane gives a polyrhythm. **M** mutes a lane.
@@ -41,7 +45,7 @@ Planned for 1.0:
 
 ## Install a build
 
-Every push to `main` and every pull request builds a DMG. To download it, open the run under **Actions**. Pushing a version tag (for example `git tag v0.1.0 && git push --tags`) also attaches the DMG to a GitHub Release.
+Every push to `main` and every pull request builds a DMG. To download it, open the run under **Actions** and download the **Sampler-macOS** artifact. GitHub delivers it as a zip file; unzip it to get the DMG. Pushing a version tag (for example `git tag v0.1.0 && git push --tags`) also attaches the DMG to a GitHub Release.
 
 The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. After you drag it to Applications, use either of these to open it:
 
@@ -79,13 +83,14 @@ To use a local JUCE checkout instead of downloading one, add `-DJUCE_SOURCE_DIR=
 ## Project layout
 
 ```text
-src/core/    Engine code with no JUCE dependency (timing, MIDI mapping), unit tested
-src/ui/      Transport bar, loop editor, lanes, Settings window
 src/         App entry point, main window, persistent settings
-tests/       Unit tests for src/core, a recorder round-trip test (WAV at 16/24/32-bit), and project save/load tests
+src/core/    Code with no JUCE dependency (timing, MIDI mapping, sequencer, mixer, pitch/filter, pattern length), unit tested
+src/engine/  Audio engine, recorder and offline pattern exporter
+src/ui/      Transport bar, loop editor, lanes, Settings and Export windows
 src/project/ Project save/load (.sampler folders)
+tests/       Unit tests for src/core, recorder round trips (WAV at 16/24/32-bit), export, and project save/load
 assets/icon/ App icon: icon.svg source, icon-1024.png (used by the build), Sampler.icns
-tools/      make_icon.py regenerates the icon PNG and .icns from icon.svg
+tools/       make_icon.py regenerates the icon PNG and .icns from icon.svg
 .github/     CI: build, test and package a DMG on macos-15
 ```
 
