@@ -94,6 +94,53 @@ static void testErrors()
     CHECK (recorder.stop() == juce::File());
 }
 
+static void testRecordingsFolder()
+{
+    const auto fallback = Recorder::getDefaultRecordingsFolder();
+    CHECK (fallback.getFileName() == "Recordings");
+    CHECK (fallback.getParentDirectory().getFileName() == "Sampler");
+
+    // Nothing chosen, or a saved path that can't be used: the default.
+    CHECK (Recorder::resolveRecordingsFolder ({}) == fallback);
+    CHECK (Recorder::resolveRecordingsFolder ("relative/folder") == fallback);
+
+    const auto chosen = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getNonexistentChildFile ("sampler-recordings-test", {});
+    CHECK (Recorder::resolveRecordingsFolder (chosen.getFullPathName()) == fallback); // not created yet
+
+    // A chosen folder that exists is used.
+    CHECK (chosen.createDirectory().wasOk());
+    CHECK (Recorder::resolveRecordingsFolder (chosen.getFullPathName()) == chosen);
+
+    // A file is not a folder.
+    const auto file = chosen.getChildFile ("not-a-folder.txt");
+    CHECK (file.replaceWithText ("x"));
+    CHECK (Recorder::resolveRecordingsFolder (file.getFullPathName()) == fallback);
+
+    // New recordings are named after the track and land in the chosen folder.
+    const auto take = Recorder::makeRecordingFile (chosen, 2);
+    CHECK (take.getParentDirectory() == chosen);
+    CHECK (take.getFileName().startsWith ("Track 3 "));
+    CHECK (take.hasFileExtension ("wav"));
+    CHECK (! take.exists());
+
+    // Recording into the chosen folder writes the file there.
+    {
+        Recorder recorder;
+        CHECK (recorder.start (take, 48000.0, 1, 24).isEmpty());
+        juce::AudioBuffer<float> buf (1, 256);
+        buf.clear();
+        recorder.process (buf.getArrayOfReadPointers(), 1, 256);
+        CHECK (recorder.stop() == take);
+        CHECK (take.existsAsFile());
+    }
+
+    // Removing the folder (e.g. unplugging the drive) falls back again.
+    CHECK (chosen.deleteRecursively());
+    CHECK (Recorder::resolveRecordingsFolder (chosen.getFullPathName()) == fallback);
+    std::printf ("Recordings folder: chosen, missing and default cases ok\n");
+}
+
 int main()
 {
 
@@ -104,6 +151,7 @@ int main()
     }
     recordAndVerify (24, 2, 96000.0);
     testErrors();
+    testRecordingsFolder();
 
     if (failures == 0)
         std::printf ("All recorder tests passed\n");

@@ -1,7 +1,5 @@
 #include "SettingsComponent.h"
 
-#include "engine/Recorder.h"
-
 namespace
 {
 // MIDI note number to a name such as "C1 (36)". Uses the convention where
@@ -45,16 +43,21 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& dm, AppSettings&
     addAndMakeVisible (sampleRateNote);
 
     addAndMakeVisible (folderLabel);
-    folderPath.setText (Recorder::getRecordingsFolder().getFullPathName(), juce::dontSendNotification);
     folderPath.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (folderPath);
-    revealButton.onClick = []
+    changeFolderButton.onClick = [this] { chooseRecordingsFolder(); };
+    addAndMakeVisible (changeFolderButton);
+    revealButton.onClick = [this]
     {
-        const auto folder = Recorder::getRecordingsFolder();
+        const auto folder = settings.getRecordingsFolder();
         folder.createDirectory();
         folder.revealToUser();
     };
     addAndMakeVisible (revealButton);
+    folderNote.setColour (juce::Label::textColourId, juce::Colours::orange);
+    folderNote.setMinimumHorizontalScale (0.8f);
+    addAndMakeVisible (folderNote);
+    refreshRecordingsFolder();
 
     styleHeader (midiHeader);
     addAndMakeVisible (midiHeader);
@@ -83,6 +86,49 @@ SettingsComponent::SettingsComponent (juce::AudioDeviceManager& dm, AppSettings&
     }
 }
 
+void SettingsComponent::refreshRecordingsFolder()
+{
+    const auto folder = settings.getRecordingsFolder();
+    folderPath.setText (folder.getFullPathName(), juce::dontSendNotification);
+    folderPath.setTooltip (folder.getFullPathName());
+
+    folderNote.setText (settings.isChosenRecordingsFolderMissing()
+                            ? "The folder you chose can't be found, so recordings go to the default folder for now."
+                            : juce::String(),
+                        juce::dontSendNotification);
+}
+
+void SettingsComponent::chooseRecordingsFolder()
+{
+    auto start = settings.getRecordingsFolder();
+    start.createDirectory();
+
+    folderChooser = std::make_unique<juce::FileChooser> ("Choose where to save recordings", start);
+    folderChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                [safe = juce::Component::SafePointer<SettingsComponent> (this)] (const juce::FileChooser& chooser)
+                                {
+                                    if (safe == nullptr)
+                                        return;
+
+                                    const auto folder = chooser.getResult();
+                                    if (folder == juce::File() || ! folder.isDirectory())
+                                        return; // cancelled
+
+                                    if (! folder.hasWriteAccess())
+                                    {
+                                        juce::AlertWindow::showMessageBoxAsync (
+                                            juce::MessageBoxIconType::WarningIcon, "Can't save recordings there",
+                                            "Sampler doesn't have permission to write to " + folder.getFullPathName()
+                                                + ". Choose another folder.",
+                                            {}, safe.getComponent());
+                                        return;
+                                    }
+
+                                    safe->settings.setRecordingsFolder (folder);
+                                    safe->refreshRecordingsFolder();
+                                });
+}
+
 void SettingsComponent::midiMapEdited()
 {
     sampler::MidiMap map;
@@ -109,7 +155,7 @@ void SettingsComponent::resized()
     // The device selector sizes itself to its content; give it what remains
     // after the fixed sections below.
     constexpr int rowH = 26, gap = 6;
-    const int fixedHeight = (rowH + gap) * 4 + (rowH + gap) * (2 + sampler::kNumTracks) + 12;
+    const int fixedHeight = (rowH + gap) * 5 + (rowH + gap) * (2 + sampler::kNumTracks) + 12;
     deviceSelector.setBounds (area.removeFromTop (juce::jmax (260, area.getHeight() - fixedHeight)));
 
     area.removeFromTop (12);
@@ -129,7 +175,15 @@ void SettingsComponent::resized()
         auto r = row();
         folderLabel.setBounds (r.removeFromLeft (140));
         revealButton.setBounds (r.removeFromRight (120));
-        folderPath.setBounds (r.reduced (0, 0));
+        r.removeFromRight (gap);
+        changeFolderButton.setBounds (r.removeFromRight (90));
+        r.removeFromRight (gap);
+        folderPath.setBounds (r);
+    }
+    {
+        auto r = row();
+        r.removeFromLeft (140);
+        folderNote.setBounds (r);
     }
 
     midiHeader.setBounds (row());

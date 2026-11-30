@@ -33,6 +33,15 @@ public:
     std::unique_ptr<juce::XmlElement> getAudioDeviceState() const;
     void setAudioDeviceState (const juce::XmlElement* state);
 
+    // Where recordings are saved. Returns the default folder when none was
+    // chosen or the chosen one cannot be found; the choice itself is kept, so
+    // it is used again once the folder is back (e.g. a drive is plugged in).
+    juce::File getRecordingsFolder() const;
+    void setRecordingsFolder (const juce::File& folder);
+
+    // True when a folder was chosen but cannot be found right now.
+    bool isChosenRecordingsFolderMissing() const;
+
     static constexpr int supportedBitDepths[] { 16, 24, 32 };
 
 private:
