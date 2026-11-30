@@ -1,5 +1,7 @@
 #include "LaneRow.h"
 
+#include "project/Project.h"
+
 namespace
 {
 const juce::Colour stepOnColour { 0xff5ac8fa };
@@ -8,11 +10,34 @@ const juce::Colour selectedColour { 0xff4da3ff };
 
 LaneRow::LaneRow (int trackIndex) : track (trackIndex)
 {
-    nameLabel.setText ("Track " + juce::String (track + 1), juce::dontSendNotification);
-    nameLabel.setInterceptsMouseClicks (false, false);
+    // Track name: double-click to rename. A single click still selects the lane.
+    nameLabel.setText (project::displayTrackName (track, {}), juce::dontSendNotification);
     nameLabel.setMinimumHorizontalScale (0.6f);
     nameLabel.setFont (juce::FontOptions (13.0f));
+    nameLabel.setEditable (false, true, false);
+    nameLabel.setTooltip ("Double-click to rename this track");
+    nameLabel.addMouseListener (this, false);
+    nameLabel.onEditorShow = [this]
+    {
+        if (auto* editor = nameLabel.getCurrentTextEditor())
+        {
+            editor->setInputRestrictions (project::maxTrackNameLength);
+            editor->selectAll();
+        }
+    };
+    nameLabel.onTextChange = [this]
+    {
+        setTrackName (nameLabel.getText());
+        if (onNameChanged)
+            onNameChanged (track, customName);
+    };
     addAndMakeVisible (nameLabel);
+
+    sampleLabel.setInterceptsMouseClicks (false, false);
+    sampleLabel.setMinimumHorizontalScale (0.6f);
+    sampleLabel.setFont (juce::FontOptions (11.0f));
+    sampleLabel.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.55f));
+    addAndMakeVisible (sampleLabel);
     addAndMakeVisible (grid);
 
     noteValueBox.addItem ("4ths", (int) sampler::NoteValue::quarter);
@@ -39,13 +64,63 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     };
     addAndMakeVisible (muteButton);
 
+    // Volume: -inf .. +6 dB, skewed so 0 dB sits about three quarters round.
+    volumeKnob.setRange (sampler::kMinVolumeDb, sampler::kMaxVolumeDb, 0.1);
+    volumeKnob.setSkewFactorFromMidPoint (-12.0);
+    volumeKnob.setDoubleClickReturnValue (true, sampler::kDefaultVolumeDb);
+    volumeKnob.setValue (sampler::kDefaultVolumeDb, juce::dontSendNotification);
+    volumeKnob.textFromValueFunction = [] (double db)
+    {
+        return db <= sampler::kMinVolumeDb ? juce::String ("-inf dB")
+                                            : (db > 0.0 ? "+" : "") + juce::String (db, 1) + " dB";
+    };
+    volumeKnob.setTooltip ("Track volume (double-click for 0 dB)");
+    volumeKnob.setColour (juce::Slider::rotarySliderFillColourId, stepOnColour);
+    volumeKnob.onValueChange = [this] { mixChanged(); updateKnobCaptions(); };
+    volumeKnob.onDragEnd = [this] { updateKnobCaptions(); };
+    volumeKnob.addMouseListener (this, false);
+    addAndMakeVisible (volumeKnob);
+
+    // Pan: hard left .. hard right, constant power.
+    panKnob.setRange (-1.0, 1.0, 0.01);
+    panKnob.setDoubleClickReturnValue (true, 0.0);
+    panKnob.setValue (0.0, juce::dontSendNotification);
+    panKnob.textFromValueFunction = [] (double pan)
+    {
+        const int amount = juce::roundToInt (std::abs (pan) * 100.0);
+        return amount == 0 ? juce::String ("C") : (pan < 0.0 ? "L" : "R") + juce::String (amount);
+    };
+    panKnob.setTooltip ("Track pan (double-click to centre)");
+    panKnob.setColour (juce::Slider::rotarySliderFillColourId, stepOnColour);
+    panKnob.onValueChange = [this] { mixChanged(); updateKnobCaptions(); };
+    panKnob.onDragEnd = [this] { updateKnobCaptions(); };
+    panKnob.addMouseListener (this, false);
+    addAndMakeVisible (panKnob);
+
+    // Captions under the knobs: "Vol" / "Pan", or the value while the mouse is
+    // over the knob or dragging it.
+    for (auto* label : { &volumeLabel, &panLabel })
+    {
+        label->setFont (juce::FontOptions (10.0f));
+        label->setJustificationType (juce::Justification::centred);
+        label->setBorderSize ({});
+        label->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+        label->setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (*label);
+    }
+
     // Default: one bar of 16ths.
     noteValueBox.setSelectedId ((int) noteValue, juce::dontSendNotification);
     setNumSteps (sampler::stepsPerBar (noteValue));
 }
 
-void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted)
+void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
+                        float volumeDb, float pan)
 {
+    volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
+    panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
+    mixChanged();
+
     noteValue = nv;
     noteValueBox.setSelectedId ((int) nv, juce::dontSendNotification);
 
@@ -87,6 +162,12 @@ void LaneRow::patternChanged()
         onPatternChanged (track);
 }
 
+void LaneRow::mixChanged()
+{
+    if (onMixChanged)
+        onMixChanged (track, getVolumeDb(), getPan());
+}
+
 uint32_t LaneRow::getStepMask() const
 {
     uint32_t mask = 0;
@@ -98,10 +179,33 @@ uint32_t LaneRow::getStepMask() const
 
 void LaneRow::setSampleName (const juce::String& name)
 {
-    nameLabel.setText ("Track " + juce::String (track + 1) + (name.isNotEmpty() ? "\n" + name : juce::String()),
-                       juce::dontSendNotification);
-    nameLabel.setTooltip (name);
+    sampleLabel.setText (name, juce::dontSendNotification);
+    sampleLabel.setTooltip (name);
 }
+
+void LaneRow::setTrackName (const juce::String& name)
+{
+    customName = project::cleanTrackName (name);
+    if (customName == project::displayTrackName (track, {}))
+        customName = {}; // typing the default name back in clears the custom one
+    nameLabel.setText (project::displayTrackName (track, customName), juce::dontSendNotification);
+}
+
+void LaneRow::updateKnobCaptions (const juce::Component* leaving)
+{
+    auto caption = [leaving] (juce::Slider& knob, juce::Label& label, const char* name)
+    {
+        const bool showValue = knob.isMouseButtonDown() || (&knob != leaving && knob.isMouseOver());
+        label.setText (showValue ? knob.getTextFromValue (knob.getValue()) : juce::String (name),
+                       juce::dontSendNotification);
+    };
+    caption (volumeKnob, volumeLabel, "Vol");
+    caption (panKnob, panLabel, "Pan");
+}
+
+void LaneRow::mouseEnter (const juce::MouseEvent&) { updateKnobCaptions(); }
+void LaneRow::mouseExit (const juce::MouseEvent& e) { updateKnobCaptions (e.eventComponent); }
+void LaneRow::mouseUp (const juce::MouseEvent&) { updateKnobCaptions(); }
 
 void LaneRow::setSelected (bool shouldBeSelected)
 {
@@ -161,8 +265,20 @@ void LaneRow::resized()
 {
     auto area = getLocalBounds().reduced (8, 6);
 
-    nameLabel.setBounds (area.removeFromLeft (110));
+    auto names = area.removeFromLeft (110);
+    nameLabel.setBounds (names.removeFromTop (names.getHeight() / 2 + 2));
+    sampleLabel.setBounds (names);
     muteButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
+    area.removeFromRight (4);
+    // Each knob sits above its caption.
+    auto layoutKnob = [&area] (juce::Slider& knob, juce::Label& label)
+    {
+        auto column = area.removeFromRight (44);
+        label.setBounds (column.removeFromBottom (11));
+        knob.setBounds (column);
+    };
+    layoutKnob (panKnob, panLabel);
+    layoutKnob (volumeKnob, volumeLabel);
     area.removeFromRight (6);
     stepsSlider.setBounds (area.removeFromRight (100));
     area.removeFromRight (6);

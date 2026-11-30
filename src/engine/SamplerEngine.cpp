@@ -100,6 +100,18 @@ void SamplerEngine::setLooping (int track, bool shouldLoop)
     tracks[(size_t) track].loop = shouldLoop;
 }
 
+void SamplerEngine::setVolumeDb (int track, float db)
+{
+    if (track >= 0 && track < sampler::kNumTracks)
+        tracks[(size_t) track].volumeDb = sampler::clampVolumeDb (db);
+}
+
+void SamplerEngine::setPan (int track, float pan)
+{
+    if (track >= 0 && track < sampler::kNumTracks)
+        tracks[(size_t) track].pan = sampler::clampPan (pan);
+}
+
 void SamplerEngine::trigger (int track, float velocity)
 {
     if (track < 0 || track >= sampler::kNumTracks)
@@ -123,6 +135,13 @@ void SamplerEngine::stopAll()
 void SamplerEngine::prepare (double outputSampleRate)
 {
     outputRate.store (outputSampleRate > 0 ? outputSampleRate : 44100.0);
+
+    // Called before the audio callback starts, so touching the ramps is safe.
+    for (auto& t : tracks)
+    {
+        t.mix.setTarget (sampler::trackGains (t.volumeDb.load(), t.pan.load()));
+        t.mix.prepare (outputRate.load());
+    }
 }
 
 void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames,
@@ -150,6 +169,10 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
 
         const sampler::Region region { t.start.load(), t.end.load(), t.loopStart.load(), t.loopEnd.load(), t.loop.load() };
         const unsigned bit = 1u << (unsigned) i;
+
+        t.mix.setTarget (sampler::trackGains (t.volumeDb.load(), t.pan.load()));
+        if (! t.voice.isActive())
+            t.mix.snap(); // nothing playing, so jump; ramps only matter while sounding
 
         if (stopEverything)
             t.voice.stop();
@@ -179,7 +202,8 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
                 segment[ch] = outputs[ch] != nullptr ? outputs[ch] + cursor : nullptr;
 
             t.voice.render (sample->buffer.getArrayOfReadPointers(), sample->buffer.getNumChannels(),
-                            sample->getLength(), segment, juce::jmin (2, numOutputs), frame - cursor, region);
+                            sample->getLength(), segment, juce::jmin (2, numOutputs), frame - cursor, region,
+                            &t.mix);
             cursor = frame;
         };
 
@@ -193,6 +217,9 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         }
 
         renderUntil (numFrames);
+
+        if (! t.voice.isActive())
+            t.mix.snap();
 
         t.playPosition.store (t.voice.isActive() ? t.voice.getPosition() : -1.0);
     }

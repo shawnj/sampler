@@ -68,6 +68,16 @@ juce::String storeSample (const juce::File& sample, const juce::File& folder, in
 }
 } // namespace
 
+juce::String cleanTrackName (const juce::String& name)
+{
+    return name.replaceCharacters ("\r\n\t", "   ").trim().substring (0, maxTrackNameLength).trim();
+}
+
+juce::String displayTrackName (int track, const juce::String& name)
+{
+    return name.isNotEmpty() ? name : "Track " + juce::String (track + 1);
+}
+
 juce::File withExtension (const juce::File& chosen)
 {
     return chosen.hasFileExtension (extension) ? chosen : chosen.withFileExtension (extension);
@@ -106,6 +116,10 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("steps", t.numSteps);
         o->setProperty ("pattern", juce::String::toHexString ((juce::int64) t.stepMask));
         o->setProperty ("muted", t.muted);
+        o->setProperty ("volumeDb", t.volumeDb);
+        o->setProperty ("pan", t.pan);
+        if (const auto name = cleanTrackName (t.name); name.isNotEmpty())
+            o->setProperty ("name", name);
         tracks.add (juce::var (o));
     }
     root->setProperty ("tracks", tracks);
@@ -151,6 +165,9 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.numSteps = sampler::clampSteps (v.getProperty ("steps", 16));
             t.stepMask = (uint32_t) v.getProperty ("pattern", "0").toString().getHexValue64();
             t.muted = v.getProperty ("muted", false);
+            t.volumeDb = sampler::clampVolumeDb ((float) v.getProperty ("volumeDb", sampler::kDefaultVolumeDb));
+            t.pan = sampler::clampPan ((float) v.getProperty ("pan", 0.0f));
+            t.name = cleanTrackName (v.getProperty ("name", {}).toString());
         }
     }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiMap.h"
+#include "Mixer.h"
 #include "Sequencer.h"
 #include "Voice.h"
 
@@ -48,6 +49,13 @@ public:
     bool isLooping (int track) const { return tracks[(size_t) track].loop.load(); }
     void setLooping (int track, bool shouldLoop);
 
+    // Volume in dB (sampler::kMinVolumeDb = silent) and pan (-1 left .. +1
+    // right). Changes glide over ~20 ms on the audio thread, so they never click.
+    float getVolumeDb (int track) const { return tracks[(size_t) track].volumeDb.load(); }
+    void setVolumeDb (int track, float db);
+    float getPan (int track) const { return tracks[(size_t) track].pan.load(); }
+    void setPan (int track, float pan);
+
     // Current play position in source frames, or -1 when silent.
     double getPlayPosition (int track) const { return tracks[(size_t) track].playPosition.load(); }
 
@@ -76,7 +84,9 @@ private:
         std::atomic<double> start { 0.0 }, end { 0.0 }, loopStart { 0.0 }, loopEnd { 0.0 };
         std::atomic<bool> loop { false };
         std::atomic<double> playPosition { -1.0 };
-        sampler::Voice voice; // audio thread only
+        std::atomic<float> volumeDb { sampler::kDefaultVolumeDb }, pan { 0.0f };
+        sampler::Voice voice;    // audio thread only
+        sampler::GainRamp mix;   // audio thread only
     };
 
     juce::AudioFormatManager formatManager;

@@ -264,8 +264,7 @@ void LoopEditor::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colours::white.withAlpha (0.5f));
         g.setFont (juce::FontOptions (15.0f));
-        g.drawText ("Track " + juce::String (trackIndex + 1)
-                        + ": no sample loaded. Click Load, or drop a WAV or AIFF file here.",
+        g.drawText (trackName + ": no sample loaded. Click Load, or drop a WAV or AIFF file here.",
                     waveformArea, juce::Justification::centred);
         return;
     }
