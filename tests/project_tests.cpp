@@ -2,6 +2,7 @@
 
 #include "project/Project.h"
 
+#include <cmath>
 #include <cstdio>
 
 static int failures = 0;
@@ -35,7 +36,9 @@ static void testRoundTrip()
     ProjectState state;
     state.bpm = 97.5;
     state.tracks[0] = { kick, { 10.0, 2000.0, 10.0, 2000.0, false }, sampler::NoteValue::quarter, 4, 0b1011u, false };
-    state.tracks[2] = { loop, { 0.0, 88200.0, 22050.0, 66150.0, true }, sampler::NoteValue::sixteenth, 32, 0x80000001u, true };
+    state.tracks[2] = { loop, { 0.0, 88200.0, 22050.0, 66150.0, true }, sampler::NoteValue::sixteenth, 32, 0x80000001u, true, -12.5f, 0.75f };
+    state.tracks[3].volumeDb = sampler::kMinVolumeDb; // silent
+    state.tracks[3].pan = -1.0f;
 
     const auto folder = project::withExtension (scratch.getChildFile ("My Beat"));
     CHECK (folder.getFileName() == "My Beat.sampler");
@@ -64,6 +67,8 @@ static void testRoundTrip()
     CHECK (t0.numSteps == 4);
     CHECK (t0.stepMask == 0b1011u);
     CHECK (! t0.muted);
+    CHECK (juce::approximatelyEqual (t0.volumeDb, 0.0f));
+    CHECK (juce::approximatelyEqual (t0.pan, 0.0f));
 
     CHECK (back.tracks[1].sample == juce::File());
 
@@ -75,6 +80,10 @@ static void testRoundTrip()
     CHECK (t2.numSteps == 32);
     CHECK (t2.stepMask == 0x80000001u); // step 32 survives
     CHECK (t2.muted);
+    CHECK (std::abs (t2.volumeDb - -12.5f) < 1e-4f);
+    CHECK (std::abs (t2.pan - 0.75f) < 1e-4f);
+    CHECK (juce::approximatelyEqual (back.tracks[3].volumeDb, sampler::kMinVolumeDb));
+    CHECK (juce::approximatelyEqual (back.tracks[3].pan, -1.0f));
 
     // Saving again over itself does not duplicate samples already inside.
     CHECK (project::save (back, folder).isEmpty());
@@ -117,6 +126,24 @@ static void testErrors()
     CHECK (juce::approximatelyEqual (state.bpm, 300.0));
     CHECK (state.tracks[0].numSteps == 32);
     CHECK (state.tracks[0].noteValue == sampler::NoteValue::sixteenth);
+
+    // Projects saved before volume and pan existed load at 0 dB, centre.
+    const auto old = scratch.getChildFile ("old.sampler");
+    old.createDirectory();
+    old.getChildFile ("project.json").replaceWithText (
+        R"({"app":"Sampler","version":1,"bpm":120,"tracks":[{"steps":16,"noteValue":16,"pattern":"1111","muted":false}]})");
+    state.tracks[0].volumeDb = -30.0f;
+    state.tracks[0].pan = 0.5f;
+    CHECK (project::load (old, state).isEmpty());
+    CHECK (juce::approximatelyEqual (state.tracks[0].volumeDb, 0.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[0].pan, 0.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[1].volumeDb, 0.0f));
+
+    // Out-of-range volume and pan are clamped.
+    odd.getChildFile ("project.json").replaceWithText (R"({"version":1,"tracks":[{"volumeDb":40,"pan":-3}]})");
+    CHECK (project::load (odd, state).isEmpty());
+    CHECK (juce::approximatelyEqual (state.tracks[0].volumeDb, sampler::kMaxVolumeDb));
+    CHECK (juce::approximatelyEqual (state.tracks[0].pan, -1.0f));
 
     scratch.deleteRecursively();
 }

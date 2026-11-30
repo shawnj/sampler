@@ -1,11 +1,14 @@
 // Minimal self-contained tests for the engine core (no test framework needed).
 
 #include "MidiMap.h"
+#include "Mixer.h"
 #include "Timing.h"
 #include "Sequencer.h"
 #include "Voice.h"
 
 #include <vector>
+
+#include <algorithm>
 
 #include <cmath>
 #include <cstdio>
@@ -260,6 +263,103 @@ static void testSequencerMuteAndStop()
     CHECK (! hits.empty() && hits[0] == 0);
 }
 
+static void testVolumeAndPanLaws()
+{
+    CHECK (near (dbToGain (0.0f), 1.0, 1e-6));
+    CHECK (near (dbToGain (-6.0f), 0.501187, 1e-5));
+    CHECK (near (dbToGain (6.0f), 1.995262, 1e-5));
+    CHECK (dbToGain (kMinVolumeDb) == 0.0f);   // bottom of the range is silence
+    CHECK (dbToGain (-200.0f) == 0.0f);
+    CHECK (near (dbToGain (99.0f), dbToGain (kMaxVolumeDb), 1e-6)); // clamped
+    CHECK (near (clampVolumeDb (NAN), kDefaultVolumeDb));
+    CHECK (near (clampPan (-5.0f), -1.0));
+    CHECK (near (clampPan (NAN), 0.0));
+
+    // Centre is unity on both sides, so old projects sound the same.
+    auto c = panGains (0.0f);
+    CHECK (near (c.left, 1.0, 1e-5) && near (c.right, 1.0, 1e-5));
+
+    // Hard left / right silence the other side.
+    auto l = panGains (-1.0f);
+    CHECK (near (l.right, 0.0, 1e-5) && near (l.left, std::sqrt (2.0), 1e-5));
+    auto r = panGains (1.0f);
+    CHECK (near (r.left, 0.0, 1e-5) && near (r.right, std::sqrt (2.0), 1e-5));
+
+    // Constant power across the whole sweep.
+    for (int i = -10; i <= 10; ++i)
+    {
+        const auto g = panGains ((float) i / 10.0f);
+        CHECK (near (g.left * g.left + g.right * g.right, 2.0, 1e-4));
+    }
+
+    const auto t = trackGains (-6.0f, 0.0f);
+    CHECK (near (t.left, 0.501187, 1e-5) && near (t.right, 0.501187, 1e-5));
+}
+
+static void testGainRampIsSmooth()
+{
+    GainRamp ramp;
+    ramp.prepare (48000.0, 0.01); // 480 frames
+    CHECK (near (ramp.next().left, 1.0));
+
+    ramp.setTarget ({ 0.0f, 2.0f });
+    float prevL = 1.0f, prevR = 1.0f;
+    float maxJump = 0.0f;
+    for (int i = 0; i < 480; ++i)
+    {
+        const auto g = ramp.next();
+        maxJump = std::max ({ maxJump, std::abs (g.left - prevL), std::abs (g.right - prevR) });
+        prevL = g.left;
+        prevR = g.right;
+    }
+    // No zipper: each frame moves by about 1/480 of the change.
+    CHECK (maxJump < 0.003f);
+    CHECK (! ramp.isRamping());
+    CHECK (near (prevL, 0.0) && near (prevR, 2.0)); // lands exactly on target
+
+    // Retargeting mid-ramp continues from where it is, without a jump.
+    ramp.setTarget ({ 1.0f, 1.0f });
+    for (int i = 0; i < 100; ++i)
+        ramp.next();
+    const auto mid = ramp.getCurrent();
+    ramp.setTarget ({ 0.0f, 0.0f });
+    const auto after = ramp.next();
+    CHECK (std::abs (after.left - mid.left) < 0.01f);
+
+    ramp.snap();
+    CHECK (near (ramp.next().left, 0.0));
+}
+
+static void testVoiceAppliesMix()
+{
+    RampSource src (100);
+    Region r { 10.0, 90.0, 10.0, 90.0, false };
+
+    GainRamp mix;
+    mix.prepare (48000.0);
+    mix.setTarget (trackGains (-6.0f, -1.0f)); // -6 dB, hard left
+    mix.snap();
+
+    Voice v;
+    v.trigger (r, 1.0, 1.0f);
+    std::vector<float> l (8, 0.0f), rgt (8, 0.0f);
+    float* out[2] { l.data(), rgt.data() };
+    v.render (src.channels, 1, (int64_t) src.data.size(), out, 2, 8, r, &mix);
+
+    const double g = 0.501187 * std::sqrt (2.0);
+    CHECK (near (l[0], 10.0 * g, 1e-3));
+    CHECK (near (l[5], 15.0 * g, 1e-3));
+    CHECK (near (rgt[0], 0.0) && near (rgt[5], 0.0));
+
+    // Without a mix the voice plays at unity, as before.
+    Voice plain;
+    plain.trigger (r, 1.0, 1.0f);
+    std::vector<float> l2 (4, 0.0f), r2 (4, 0.0f);
+    float* out2[2] { l2.data(), r2.data() };
+    plain.render (src.channels, 1, (int64_t) src.data.size(), out2, 2, 4, r);
+    CHECK (near (l2[0], 10.0) && near (r2[0], 10.0));
+}
+
 int main()
 {
     testStepLengths();
@@ -274,6 +374,9 @@ int main()
     testSequencerBlockSizeIndependent();
     testSequencerPolymeter();
     testSequencerMuteAndStop();
+    testVolumeAndPanLaws();
+    testGainRampIsSmooth();
+    testVoiceAppliesMix();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");

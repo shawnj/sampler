@@ -58,6 +58,11 @@ MainComponent::MainComponent()
         lanes[(size_t) i]->onSelect = [this] (int index) { selectTrack (index); };
         lanes[(size_t) i]->onPatternChanged = [this] (int index) { pushPattern (index); };
         lanes[(size_t) i]->onMuteChanged = [this] (int index, bool muted) { sequencer.setMuted (index, muted); };
+        lanes[(size_t) i]->onMixChanged = [this] (int index, float volumeDb, float pan)
+        {
+            engine.setVolumeDb (index, volumeDb);
+            engine.setPan (index, pan);
+        };
         addAndMakeVisible (*lanes[(size_t) i]);
     }
 
@@ -440,6 +445,8 @@ ProjectState MainComponent::captureProject() const
         t.numSteps = lane.getNumSteps();
         t.stepMask = lane.getStepMask();
         t.muted = lane.isMuted();
+        t.volumeDb = lane.getVolumeDb();
+        t.pan = lane.getPan();
     }
 
     return state;
@@ -457,7 +464,7 @@ juce::String MainComponent::applyProject (const juce::File& folder)
     for (int i = 0; i < sampler::kNumTracks; ++i)
     {
         const auto& t = state.tracks[(size_t) i];
-        lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted);
+        lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan);
 
         if (t.sample == juce::File())
             continue;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiMap.h"
+#include "Mixer.h"
 #include "Timing.h"
 #include "Voice.h"
 
@@ -18,6 +19,8 @@ struct TrackState
     int numSteps = 16;
     uint32_t stepMask = 0;
     bool muted = false;
+    float volumeDb = sampler::kDefaultVolumeDb; // missing in older projects: 0 dB
+    float pan = 0.0f;                           // missing in older projects: centre
 };
 
 struct ProjectState

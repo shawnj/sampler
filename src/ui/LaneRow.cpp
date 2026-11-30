@@ -39,13 +39,49 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     };
     addAndMakeVisible (muteButton);
 
+    // Volume: -inf .. +6 dB, skewed so 0 dB sits about three quarters round.
+    volumeKnob.setRange (sampler::kMinVolumeDb, sampler::kMaxVolumeDb, 0.1);
+    volumeKnob.setSkewFactorFromMidPoint (-12.0);
+    volumeKnob.setDoubleClickReturnValue (true, sampler::kDefaultVolumeDb);
+    volumeKnob.setValue (sampler::kDefaultVolumeDb, juce::dontSendNotification);
+    volumeKnob.textFromValueFunction = [] (double db)
+    {
+        return db <= sampler::kMinVolumeDb ? juce::String ("-inf dB")
+                                            : (db > 0.0 ? "+" : "") + juce::String (db, 1) + " dB";
+    };
+    volumeKnob.setPopupDisplayEnabled (true, true, nullptr);
+    volumeKnob.setTooltip ("Track volume (double-click for 0 dB)");
+    volumeKnob.setColour (juce::Slider::rotarySliderFillColourId, stepOnColour);
+    volumeKnob.onValueChange = [this] { mixChanged(); };
+    addAndMakeVisible (volumeKnob);
+
+    // Pan: hard left .. hard right, constant power.
+    panKnob.setRange (-1.0, 1.0, 0.01);
+    panKnob.setDoubleClickReturnValue (true, 0.0);
+    panKnob.setValue (0.0, juce::dontSendNotification);
+    panKnob.textFromValueFunction = [] (double pan)
+    {
+        const int amount = juce::roundToInt (std::abs (pan) * 100.0);
+        return amount == 0 ? juce::String ("C") : (pan < 0.0 ? "L" : "R") + juce::String (amount);
+    };
+    panKnob.setPopupDisplayEnabled (true, true, nullptr);
+    panKnob.setTooltip ("Track pan (double-click to centre)");
+    panKnob.setColour (juce::Slider::rotarySliderFillColourId, stepOnColour);
+    panKnob.onValueChange = [this] { mixChanged(); };
+    addAndMakeVisible (panKnob);
+
     // Default: one bar of 16ths.
     noteValueBox.setSelectedId ((int) noteValue, juce::dontSendNotification);
     setNumSteps (sampler::stepsPerBar (noteValue));
 }
 
-void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted)
+void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
+                        float volumeDb, float pan)
 {
+    volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
+    panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
+    mixChanged();
+
     noteValue = nv;
     noteValueBox.setSelectedId ((int) nv, juce::dontSendNotification);
 
@@ -85,6 +121,12 @@ void LaneRow::patternChanged()
     grid.repaint();
     if (onPatternChanged)
         onPatternChanged (track);
+}
+
+void LaneRow::mixChanged()
+{
+    if (onMixChanged)
+        onMixChanged (track, getVolumeDb(), getPan());
 }
 
 uint32_t LaneRow::getStepMask() const
@@ -163,6 +205,9 @@ void LaneRow::resized()
 
     nameLabel.setBounds (area.removeFromLeft (110));
     muteButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
+    area.removeFromRight (4);
+    panKnob.setBounds (area.removeFromRight (36));
+    volumeKnob.setBounds (area.removeFromRight (36));
     area.removeFromRight (6);
     stepsSlider.setBounds (area.removeFromRight (100));
     area.removeFromRight (6);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Mixer.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -67,9 +69,11 @@ public:
 
     // Adds numFrames of output to out[0..numOut). A mono source plays on both
     // outputs; a stereo source plays left/right. The region is passed on every
-    // call so marker edits take effect while the voice plays.
+    // call so marker edits take effect while the voice plays. If mix is
+    // given, it supplies the track's left/right gain for each frame played.
     void render (const float* const* source, int sourceChannels, int64_t sourceLength,
-                 float* const* out, int numOut, int numFrames, const Region& region) noexcept
+                 float* const* out, int numOut, int numFrames, const Region& region,
+                 GainRamp* mix = nullptr) noexcept
     {
         if (! active || source == nullptr || sourceChannels <= 0 || sourceLength <= 0)
         {
@@ -114,6 +118,7 @@ public:
             if (looping && static_cast<double> (next) >= region.loopEnd)
                 next = static_cast<int64_t> (region.loopStart);
             const bool hasNext = next < sourceLength;
+            const StereoGain mixGain = mix != nullptr ? mix->next() : StereoGain {};
 
             for (int ch = 0; ch < numOut && ch < 2; ++ch)
             {
@@ -123,7 +128,7 @@ public:
                 const float* src = source[std::min (ch, sourceChannels - 1)];
                 const float s0 = src[index];
                 const float s1 = hasNext ? src[next] : 0.0f;
-                out[ch][i] += gain * (s0 + frac * (s1 - s0));
+                out[ch][i] += gain * (ch == 0 ? mixGain.left : mixGain.right) * (s0 + frac * (s1 - s0));
             }
 
             position += step;
