@@ -75,6 +75,7 @@ private:
     juce::TextButton muteButton { "M" };
     juce::Slider volumeKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Slider panKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    juce::Label volumeLabel { {}, "Vol" }, panLabel { {}, "Pan" };
     juce::Slider stepsSlider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LaneRow)

@@ -70,6 +70,17 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     panKnob.onValueChange = [this] { mixChanged(); };
     addAndMakeVisible (panKnob);
 
+    // Small captions under the knobs. Clicks go through to the lane.
+    for (auto* label : { &volumeLabel, &panLabel })
+    {
+        label->setFont (juce::FontOptions (10.0f));
+        label->setJustificationType (juce::Justification::centred);
+        label->setBorderSize ({});
+        label->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+        label->setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (*label);
+    }
+
     // Default: one bar of 16ths.
     noteValueBox.setSelectedId ((int) noteValue, juce::dontSendNotification);
     setNumSteps (sampler::stepsPerBar (noteValue));
@@ -206,8 +217,15 @@ void LaneRow::resized()
     nameLabel.setBounds (area.removeFromLeft (110));
     muteButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
     area.removeFromRight (4);
-    panKnob.setBounds (area.removeFromRight (36));
-    volumeKnob.setBounds (area.removeFromRight (36));
+    // Each knob sits above its caption.
+    auto layoutKnob = [&area] (juce::Slider& knob, juce::Label& label)
+    {
+        auto column = area.removeFromRight (36);
+        label.setBounds (column.removeFromBottom (11));
+        knob.setBounds (column);
+    };
+    layoutKnob (panKnob, panLabel);
+    layoutKnob (volumeKnob, volumeLabel);
     area.removeFromRight (6);
     stepsSlider.setBounds (area.removeFromRight (100));
     area.removeFromRight (6);
