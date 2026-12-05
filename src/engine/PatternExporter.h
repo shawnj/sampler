@@ -15,7 +15,7 @@
 // Export renders with its own SamplerEngine and Sequencer, fed from a snapshot
 // of the live state, so it runs on a worker thread while the app keeps
 // playing, and it sounds exactly like playback: same voices, volume, pan,
-// pitch, filter, Stretch to BPM and mute.
+// pitch, filter, Stretch to BPM, mute and solo.
 namespace exporter
 {
 // One track as it is when Export is pressed.
@@ -36,9 +36,11 @@ struct Track
     int numSteps = 16;
     uint32_t stepMask = 0;
     bool muted = false;
+    bool soloed = false;
     juce::String name; // shown name, used for stem file names
 
-    // True if the track makes any sound in the pattern.
+    // True if the track makes any sound in the pattern, ignoring solo
+    // (use Pattern::sounds for the answer that takes solo into account).
     bool sounds() const noexcept;
 };
 
@@ -46,6 +48,15 @@ struct Pattern
 {
     double bpm = 120.0;
     std::array<Track, sampler::kNumTracks> tracks;
+
+    // True if any track is soloed: then only soloed tracks are heard.
+    bool anySoloed() const noexcept;
+
+    // True if the track is heard, after mute and solo.
+    bool audible (int track) const noexcept;
+
+    // True if the track makes sound in the export, after mute and solo.
+    bool sounds (int track) const noexcept;
 
     // One full cycle of the lanes that make sound (see PatternLength.h).
     sampler::CycleLength cycle() const noexcept;

@@ -33,6 +33,7 @@ struct TrackState
     bool stretchOn = false;
     double stretchBeats = 4.0;
     juce::String name;                          // empty = default "Track N"
+    bool soloed = false;                        // missing in older projects: off
 };
 
 struct ProjectState

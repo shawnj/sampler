@@ -65,7 +65,8 @@ MainComponent::MainComponent()
         lanes[(size_t) i] = std::make_unique<LaneRow> (i);
         lanes[(size_t) i]->onSelect = [this] (int index) { selectTrack (index); };
         lanes[(size_t) i]->onPatternChanged = [this] (int index) { pushPattern (index); };
-        lanes[(size_t) i]->onMuteChanged = [this] (int index, bool muted) { sequencer.setMuted (index, muted); };
+        lanes[(size_t) i]->onMuteChanged = [this] (int, bool) { updateMuteSolo(); };
+        lanes[(size_t) i]->onSoloChanged = [this] (int, bool) { updateMuteSolo(); };
         lanes[(size_t) i]->onMixChanged = [this] (int index, float volumeDb, float pan)
         {
             engine.setVolumeDb (index, volumeDb);
@@ -397,6 +398,23 @@ void MainComponent::updateWindowTitle()
                              : projectFolder.getFileNameWithoutExtension() + " - Sampler");
 }
 
+// Works out which lanes the sequencer plays from every lane's mute and solo.
+void MainComponent::updateMuteSolo()
+{
+    bool anySoloed = false;
+    for (const auto& lane : lanes)
+        anySoloed = anySoloed || (lane != nullptr && lane->isSoloed());
+
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+    {
+        auto* lane = lanes[(size_t) i].get();
+        if (lane == nullptr)
+            continue;
+        sequencer.setMuted (i, ! sampler::isTrackAudible (lane->isMuted(), lane->isSoloed(), anySoloed));
+        lane->setSilencedBySolo (anySoloed && ! lane->isSoloed());
+    }
+}
+
 void MainComponent::resetTracks()
 {
     transport.setPlaying (false);
@@ -471,6 +489,7 @@ ProjectState MainComponent::captureProject() const
         t.numSteps = lane.getNumSteps();
         t.stepMask = lane.getStepMask();
         t.muted = lane.isMuted();
+        t.soloed = lane.isSoloed();
         t.volumeDb = lane.getVolumeDb();
         t.pan = lane.getPan();
         t.pitchSemitones = engine.getPitchSemitones (i);
@@ -498,7 +517,7 @@ juce::String MainComponent::applyProject (const juce::File& folder)
     for (int i = 0; i < sampler::kNumTracks; ++i)
     {
         const auto& t = state.tracks[(size_t) i];
-        lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan);
+        lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan, t.soloed);
         engine.setPitch (i, t.pitchSemitones, t.pitchCents);
         engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
         lanes[(size_t) i]->setTrackName (t.name);
@@ -800,6 +819,7 @@ exporter::Pattern MainComponent::capturePattern() const
         t.numSteps = lane.getNumSteps();
         t.stepMask = lane.getStepMask();
         t.muted = lane.isMuted();
+        t.soloed = lane.isSoloed();
         t.name = project::displayTrackName (i, lane.getTrackName());
     }
 

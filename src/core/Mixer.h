@@ -30,6 +30,13 @@ inline float dbToGain (float db) noexcept
     return db <= kMinVolumeDb ? 0.0f : std::pow (10.0f, db / 20.0f);
 }
 
+// Mute and solo. When any track is soloed, only soloed tracks are heard.
+// Mute always wins: a track that is both muted and soloed stays silent.
+inline bool isTrackAudible (bool muted, bool soloed, bool anySoloed) noexcept
+{
+    return ! muted && (soloed || ! anySoloed);
+}
+
 struct StereoGain
 {
     float left = 1.0f;

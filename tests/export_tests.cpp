@@ -191,6 +191,35 @@ static void testStemsSumToMix()
     CHECK (! silent (exporter::renderToBuffer (p, rate, len, false, 5), 0, len));
 }
 
+static void testSoloApplies()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);      // hits at step 1
+    p.tracks[1] = makeTrack (makeSample (64), 0b10000u, 16); // hits at step 5
+    p.tracks[2] = makeTrack (makeSample (64), 1u, 3, sampler::NoteValue::quarter);
+    const int len = 16 * sixteenth;
+
+    // Solo track 2: track 1 is left out of the mix.
+    p.tracks[1].soloed = true;
+    CHECK (p.anySoloed());
+    CHECK (! p.sounds (0));
+    CHECK (p.sounds (1));
+    CHECK (! p.sounds (2));
+    auto b = exporter::renderToBuffer (p, rate, len);
+    CHECK (silent (b, 0, 4 * sixteenth));
+    CHECK (firstSound (b, 0) == 4 * sixteenth);
+
+    // A track silenced by solo does not stretch the cycle (track 3 would make it 48).
+    exporter::Options o;
+    CHECK (exporter::lengthInSixteenths (p, o) == 16);
+
+    // Mute wins over solo.
+    p.tracks[1].muted = true;
+    CHECK (! p.sounds (1));
+    b = exporter::renderToBuffer (p, rate, len);
+    CHECK (silent (b, 0, len));
+}
+
 static void testRingOut()
 {
     exporter::Pattern p;
@@ -424,6 +453,7 @@ int main()
     testMixSettingsApply();
     testCycleAndBars();
     testStemsSumToMix();
+    testSoloApplies();
     testRingOut();
     testWritesFiles();
     testStretchToBpm();

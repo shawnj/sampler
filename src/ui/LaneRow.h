@@ -11,7 +11,7 @@
 
 // One drum-player lane: the track name, a row of step cells, the lane's note
 // value (1/4, 1/8, 1/16), its length in bars (1 or 2) or a custom step count,
-// and the track's volume, pan and mute.
+// and the track's volume, pan, mute and solo.
 class LaneRow final : public juce::Component
 {
 public:
@@ -33,12 +33,16 @@ public:
     bool isStepOn (int step) const { return steps[(size_t) step]; }
     uint32_t getStepMask() const;
     bool isMuted() const { return muteButton.getToggleState(); }
+    bool isSoloed() const { return soloButton.getToggleState(); }
+
+    // Dims the steps when another track's solo leaves this one silent.
+    void setSilencedBySolo (bool silenced);
     float getVolumeDb() const { return (float) volumeKnob.getValue(); }
     float getPan() const { return (float) panKnob.getValue(); }
 
     // Replaces the whole lane (used when opening a project).
     void setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
-                   float volumeDb = sampler::kDefaultVolumeDb, float pan = 0.0f);
+                   float volumeDb = sampler::kDefaultVolumeDb, float pan = 0.0f, bool soloed = false);
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -46,6 +50,7 @@ public:
     std::function<void (int trackIndex)> onSelect;
     std::function<void (int trackIndex)> onPatternChanged;
     std::function<void (int trackIndex, bool muted)> onMuteChanged;
+    std::function<void (int trackIndex, bool soloed)> onSoloChanged;
     std::function<void (int trackIndex, float volumeDb, float pan)> onMixChanged;
     std::function<void (int trackIndex, const juce::String& name)> onNameChanged;
 
@@ -90,6 +95,8 @@ private:
     StepGrid grid { *this };
     juce::ComboBox noteValueBox, barsBox;
     juce::TextButton muteButton { "M" };
+    juce::TextButton soloButton { "S" };
+    bool silencedBySolo = false;
     KnobLook knobLook; // declared before the knobs so it outlives them
     juce::Slider volumeKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::Slider panKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };

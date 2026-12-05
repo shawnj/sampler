@@ -32,11 +32,30 @@ bool Track::sounds() const noexcept
     return sample != nullptr && ! muted && (stepMask & laneBits) != 0;
 }
 
+bool Pattern::anySoloed() const noexcept
+{
+    for (const auto& t : tracks)
+        if (t.soloed)
+            return true;
+    return false;
+}
+
+bool Pattern::audible (int track) const noexcept
+{
+    const auto& t = tracks[(size_t) track];
+    return sampler::isTrackAudible (t.muted, t.soloed, anySoloed());
+}
+
+bool Pattern::sounds (int track) const noexcept
+{
+    return tracks[(size_t) track].sounds() && audible (track);
+}
+
 sampler::CycleLength Pattern::cycle() const noexcept
 {
     std::array<sampler::LaneLength, sampler::kNumTracks> lanes;
     for (size_t i = 0; i < lanes.size(); ++i)
-        lanes[i] = { tracks[i].numSteps, tracks[i].noteValue, tracks[i].sounds() };
+        lanes[i] = { tracks[i].numSteps, tracks[i].noteValue, sounds ((int) i) };
     return sampler::patternCycle (lanes);
 }
 
@@ -93,7 +112,7 @@ bool render (const Pattern& pattern, double sampleRate, int64_t lengthFrames, bo
             engine.setStretch (i, t.stretchOn, t.stretchBeats);
 
         sequencer.setPattern (i, t.stepMask, t.numSteps, t.noteValue);
-        sequencer.setMuted (i, t.muted || (onlyTrack >= 0 && onlyTrack != i));
+        sequencer.setMuted (i, ! pattern.audible (i) || (onlyTrack >= 0 && onlyTrack != i));
     }
 
     sequencer.setBpm (pattern.bpm);
@@ -201,7 +220,7 @@ juce::String exportPattern (const Pattern& pattern, const Options& options, cons
     std::vector<Job> jobs { { -1, mixFile } };
     if (options.stems)
         for (int i = 0; i < sampler::kNumTracks; ++i)
-            if (pattern.tracks[(size_t) i].sounds())
+            if (pattern.sounds (i))
                 jobs.push_back ({ i, stemFile (mixFile, i, pattern.tracks[(size_t) i].name) });
 
     if (const auto made = mixFile.getParentDirectory().createDirectory(); made.failed())
