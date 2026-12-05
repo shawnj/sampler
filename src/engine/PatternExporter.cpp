@@ -73,7 +73,7 @@ bool render (const Pattern& pattern, double sampleRate, int64_t lengthFrames, bo
     if (sampleRate <= 0.0 || lengthFrames <= 0)
         return false;
 
-    SamplerEngine engine;
+    SamplerEngine engine (false); // stretches below, on this thread
     sampler::Sequencer sequencer;
 
     for (int i = 0; i < sampler::kNumTracks; ++i)
@@ -89,12 +89,18 @@ bool render (const Pattern& pattern, double sampleRate, int64_t lengthFrames, bo
         engine.setPan (i, t.pan);
         engine.setPitch (i, t.pitchSemitones, t.pitchCents);
         engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
+        if (t.sample != nullptr)
+            engine.setStretch (i, t.stretchOn, t.stretchBeats);
 
         sequencer.setPattern (i, t.stepMask, t.numSteps, t.noteValue);
         sequencer.setMuted (i, t.muted || (onlyTrack >= 0 && onlyTrack != i));
     }
 
     sequencer.setBpm (pattern.bpm);
+    engine.setTempo (pattern.bpm);
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+        if (pattern.tracks[(size_t) i].stretchOn && (onlyTrack < 0 || onlyTrack == i))
+            engine.updateStretch (i);
     engine.prepare (sampleRate);
     sequencer.setPlaying (true);
 

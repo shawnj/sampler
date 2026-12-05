@@ -323,6 +323,101 @@ static void testWritesFiles()
     dir.deleteRecursively();
 }
 
+// A mono sine sample of `length` frames.
+static std::shared_ptr<const SampleData> makeSine (int length, double hz = 440.0)
+{
+    auto s = std::make_shared<SampleData>();
+    s->buffer.setSize (1, length);
+    for (int i = 0; i < length; ++i)
+        s->buffer.setSample (0, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / rate));
+    s->sampleRate = rate;
+    return s;
+}
+
+// Index just past the last frame louder than `threshold`.
+static int soundEnd (const juce::AudioBuffer<float>& b, float threshold = 0.05f)
+{
+    for (int i = b.getNumSamples(); --i >= 0;)
+        if (std::abs (b.getSample (0, i)) > threshold)
+            return i + 1;
+    return 0;
+}
+
+static void testStretchToBpm()
+{
+    // One beat at 100 BPM (0.6 s), played once at 120 BPM.
+    exporter::Pattern p;
+    p.bpm = 120.0;
+    p.tracks[0] = makeTrack (makeSine (28800), 1u, 32); // 2 bars: no retrigger inside the render
+    const int frames = 48000;
+
+    // Off: it plays its own length.
+    auto b = exporter::renderToBuffer (p, rate, frames);
+    CHECK (std::abs (soundEnd (b) - 28800) < 200);
+
+    // On, 1 beat: it lasts one beat at 120 BPM, 0.5 s.
+    p.tracks[0].stretchOn = true;
+    p.tracks[0].stretchBeats = 1.0;
+    b = exporter::renderToBuffer (p, rate, frames);
+    CHECK (std::abs (soundEnd (b) - 24000) < 600);
+
+    // 2 beats: 1 s.
+    p.tracks[0].stretchBeats = 2.0;
+    b = exporter::renderToBuffer (p, rate, frames + 4000);
+    CHECK (std::abs (soundEnd (b) - 48000) < 600);
+
+    // Pitch up an octave still lasts the set beats.
+    p.tracks[0].stretchBeats = 1.0;
+    p.tracks[0].pitchSemitones = 12.0f;
+    b = exporter::renderToBuffer (p, rate, frames);
+    CHECK (std::abs (soundEnd (b) - 24000) < 600);
+
+    // Stems stretch too.
+    p.tracks[0].pitchSemitones = 0.0f;
+    b = exporter::renderToBuffer (p, rate, frames, false, 0);
+    CHECK (std::abs (soundEnd (b) - 24000) < 600);
+}
+
+static void testLiveStretchWorker()
+{
+    // The app's engine stretches on its worker thread and plays the original
+    // until the stretched copy is ready.
+    SamplerEngine engine;
+    engine.setSample (0, makeSine (28800));
+    engine.setTempo (120.0);
+    CHECK (! engine.isStretchOn (0));
+    CHECK (! engine.isStretchReady (0));
+
+    engine.setStretch (0, true, 1.0);
+    CHECK (engine.isStretchOn (0));
+    for (int i = 0; i < 500 && ! engine.isStretchReady (0); ++i)
+        juce::Thread::sleep (10);
+    CHECK (engine.isStretchReady (0));
+
+    engine.prepare (rate);
+    engine.trigger (0, 1.0f);
+    juce::AudioBuffer<float> out (2, 48000);
+    out.clear();
+    for (int done = 0; done < out.getNumSamples(); done += 512)
+    {
+        const int n = juce::jmin (512, out.getNumSamples() - done);
+        float* ptrs[] { out.getWritePointer (0, done), out.getWritePointer (1, done) };
+        engine.render (ptrs, 2, n);
+    }
+    CHECK (std::abs (soundEnd (out) - 24000) < 600);
+
+    // A tempo change makes a new copy.
+    engine.setTempo (60.0);
+    CHECK (! engine.isStretchReady (0));
+    for (int i = 0; i < 500 && ! engine.isStretchReady (0); ++i)
+        juce::Thread::sleep (10);
+    CHECK (engine.isStretchReady (0));
+
+    // Loading a sample turns it off.
+    engine.setSample (0, makeSine (1000));
+    CHECK (! engine.isStretchOn (0));
+}
+
 int main()
 {
     testHitsLandOnTheGrid();
@@ -331,6 +426,8 @@ int main()
     testStemsSumToMix();
     testRingOut();
     testWritesFiles();
+    testStretchToBpm();
+    testLiveStretchWorker();
 
     if (failures == 0)
         std::printf ("All export tests passed\n");

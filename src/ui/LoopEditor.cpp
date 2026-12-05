@@ -6,6 +6,31 @@ const juce::Colour waveColour { 0xff5ac8fa };
 const juce::Colour startEndColour { 0xff4da3ff };
 const juce::Colour loopColour { 0xffffa64d };
 constexpr float grabDistance = 8.0f;
+
+// Lengths offered for Stretch to BPM, in beats (quarter notes).
+constexpr double beatChoices[] { 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0 };
+
+juce::String beatsText (double beats)
+{
+    if (beats < 1.0)
+        return "1/" + juce::String (juce::roundToInt (1.0 / beats)) + " beat";
+
+    auto text = juce::String (beats, 0) + (juce::approximatelyEqual (beats, 1.0) ? " beat" : " beats");
+    const double bars = beats / 4.0;
+    if (bars >= 1.0 && juce::approximatelyEqual (bars, std::round (bars)))
+        text << " (" << juce::String (juce::roundToInt (bars)) << (bars > 1.0 ? " bars)" : " bar)");
+    return text;
+}
+
+// Combo box id of the choice nearest to beats.
+int beatsId (double beats)
+{
+    int best = 0;
+    for (int i = 1; i < (int) std::size (beatChoices); ++i)
+        if (std::abs (std::log2 (beatChoices[i] / beats)) < std::abs (std::log2 (beatChoices[best] / beats)))
+            best = i;
+    return best + 1;
+}
 } // namespace
 
 LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
@@ -15,6 +40,7 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     {
         engine.setLooping (trackIndex, loopToggle.getToggleState());
         updateLabels();
+        updateStretchInfo();
         repaint();
     };
     addAndMakeVisible (loopToggle);
@@ -88,7 +114,25 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     filterTypeBox.onChange = [this] { filterChanged(); };
     addAndMakeVisible (filterTypeBox);
 
-    for (auto* label : { &semitoneLabel, &centsLabel, &filterLabel, &cutoffLabel, &resonanceLabel })
+    // --- Stretch to BPM ---
+    stretchToggle.setTooltip ("Time-stretch this sample, keeping its pitch, so its length in beats fits the project tempo. "
+                              "In Loop mode the loop is what lasts that many beats.");
+    stretchToggle.onClick = [this] { stretchChanged (stretchToggle.getToggleState()); };
+    addAndMakeVisible (stretchToggle);
+
+    for (int i = 0; i < (int) std::size (beatChoices); ++i)
+        beatsBox.addItem (beatsText (beatChoices[i]), i + 1);
+    beatsBox.setTooltip ("How many beats the sample (or its loop) lasts. It is stretched to last that long at the project tempo.");
+    beatsBox.onChange = [this] { stretchChanged (false); };
+    addAndMakeVisible (beatsBox);
+
+    stretchInfo.setFont (juce::FontOptions (12.0f));
+    stretchInfo.setJustificationType (juce::Justification::centredLeft);
+    stretchInfo.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.6f));
+    stretchInfo.setMinimumHorizontalScale (0.8f);
+    addAndMakeVisible (stretchInfo);
+
+    for (auto* label : { &semitoneLabel, &centsLabel, &filterLabel, &cutoffLabel, &resonanceLabel, &stretchLabel, &beatsLabel })
     {
         label->setFont (juce::FontOptions (10.0f));
         label->setJustificationType (juce::Justification::centred);
@@ -114,6 +158,58 @@ void LoopEditor::refreshSoundControls()
     resonanceKnob.setEnabled (filterOn);
     cutoffKnob.setAlpha (filterOn ? 1.0f : 0.4f);
     resonanceKnob.setAlpha (filterOn ? 1.0f : 0.4f);
+
+    const bool stretchOn = engine.isStretchOn (trackIndex);
+    stretchToggle.setToggleState (stretchOn, juce::dontSendNotification);
+    stretchToggle.setEnabled (sample != nullptr);
+    beatsBox.setSelectedId (beatsId (engine.getStretchBeats (trackIndex)), juce::dontSendNotification);
+    beatsBox.setEnabled (stretchOn);
+    beatsBox.setAlpha (stretchOn ? 1.0f : 0.4f);
+
+    semitoneKnob.setTooltip (stretchOn ? "Pitch in semitones, -24 to +24 (double-click for 0). Stretch to BPM keeps the length."
+                                       : "Pitch in semitones, -24 to +24 (double-click for 0). Higher pitch also plays shorter.");
+    updateStretchInfo();
+}
+
+void LoopEditor::stretchChanged (bool guessBeats)
+{
+    double beats = beatChoices[juce::jlimit (0, (int) std::size (beatChoices) - 1, beatsBox.getSelectedId() - 1)];
+
+    // Turning it on: start from a sensible length, from the sample's span.
+    if (guessBeats && sample != nullptr)
+        beats = sampler::guessStretchBeats (sampler::stretchSpanFrames (engine.getRegion (trackIndex)),
+                                            sample->sampleRate, engine.getTempo());
+
+    engine.setStretch (trackIndex, stretchToggle.getToggleState(), beats);
+    refreshSoundControls();
+}
+
+void LoopEditor::updateStretchInfo()
+{
+    juce::String text;
+
+    if (sample != nullptr && engine.isStretchOn (trackIndex))
+    {
+        const auto r = engine.getRegion (trackIndex);
+        const double span = sampler::stretchSpanFrames (r);
+        const double beats = engine.getStretchBeats (trackIndex);
+        const double tempo = engine.getTempo();
+        const double original = sampler::originalBpm (span, sample->sampleRate, beats);
+        const double wanted = beats * 60.0 / tempo / (span / sample->sampleRate);
+        const double factor = juce::jlimit (sampler::kMinStretchFactor, sampler::kMaxStretchFactor, wanted);
+
+        text << (r.loop ? "Loop is " : "Sample is ") << juce::String (original, 1) << " BPM, played at "
+             << juce::String (tempo, juce::approximatelyEqual (tempo, std::round (tempo)) ? 0 : 1) << " BPM ("
+             << juce::String (juce::roundToInt (100.0 / factor)) << "% speed)";
+
+        if (wanted > sampler::kMaxStretchFactor || wanted < sampler::kMinStretchFactor)
+            text << ". Limited to " << (factor > 1.0 ? "4x slower" : "4x faster") << "; try another length";
+        else if (! engine.isStretchReady (trackIndex))
+            text << ". Stretching...";
+    }
+
+    if (text != stretchInfo.getText())
+        stretchInfo.setText (text, juce::dontSendNotification);
 }
 
 void LoopEditor::updateKnobCaptions (const juce::Component* leaving)
@@ -172,6 +268,8 @@ void LoopEditor::sampleChanged()
 
 void LoopEditor::updatePlayPosition()
 {
+    updateStretchInfo(); // "Stretching..." clears when the new copy lands
+
     const auto pos = engine.getPlayPosition (trackIndex);
     if (! juce::approximatelyEqual (pos, playPosition))
     {
@@ -338,6 +436,7 @@ void LoopEditor::mouseDrag (const juce::MouseEvent& e)
 
     engine.setRegion (trackIndex, r);
     updateLabels();
+    updateStretchInfo();
     repaint();
 }
 
@@ -377,6 +476,20 @@ void LoopEditor::resized()
     controls.removeFromLeft (6);
     layoutKnob (cutoffKnob, cutoffLabel);
     layoutKnob (resonanceKnob, resonanceLabel);
+    controls.removeFromLeft (20);
+    {
+        auto column = controls.removeFromLeft (130);
+        stretchLabel.setBounds (column.removeFromBottom (11));
+        stretchToggle.setBounds (column.withSizeKeepingCentre (130, 24));
+    }
+    controls.removeFromLeft (6);
+    {
+        auto column = controls.removeFromLeft (140);
+        beatsLabel.setBounds (column.removeFromBottom (11));
+        beatsBox.setBounds (column.withSizeKeepingCentre (136, 24));
+    }
+    controls.removeFromLeft (10);
+    stretchInfo.setBounds (controls.withTrimmedBottom (11));
     area.removeFromTop (4);
 
     auto bottom = area.removeFromBottom (22);

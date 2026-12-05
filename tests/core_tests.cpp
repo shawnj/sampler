@@ -6,6 +6,7 @@
 #include "Mixer.h"
 #include "Timing.h"
 #include "Sequencer.h"
+#include "TimeStretch.h"
 #include "TrackFx.h"
 #include "Voice.h"
 
@@ -697,6 +698,102 @@ static void testPatternBars()
     }
 }
 
+static void testStretchMath()
+{
+    // A 2-second loop at 48 kHz that lasts 4 beats is at 120 BPM.
+    const double sr = 48000.0, span = 2.0 * sr;
+    CHECK (near (originalBpm (span, sr, 4.0), 120.0));
+
+    // At 120 BPM it plays as is; at 60 BPM it lasts twice as long; at 240, half.
+    CHECK (near (stretchFactor (span, sr, 4.0, 120.0), 1.0));
+    CHECK (near (stretchFactor (span, sr, 4.0, 60.0), 2.0));
+    CHECK (near (stretchFactor (span, sr, 4.0, 240.0), 0.5));
+
+    // Pitching up an octave plays twice as fast, so it is stretched twice as much.
+    CHECK (near (stretchFactor (span, sr, 4.0, 120.0, 2.0), 2.0));
+
+    // Held at the limits.
+    CHECK (near (stretchFactor (span, sr, 64.0, 20.0), kMaxStretchFactor));
+    CHECK (near (stretchFactor (span, sr, 0.25, 300.0), kMinStretchFactor));
+
+    // Nonsense in, no stretch out.
+    CHECK (near (stretchFactor (0.0, sr, 4.0, 120.0), 1.0));
+
+    // The span is the loop in loop mode, Start to End otherwise.
+    Region r { 100.0, 1100.0, 300.0, 800.0, false };
+    CHECK (near (stretchSpanFrames (r), 1000.0));
+    r.loop = true;
+    CHECK (near (stretchSpanFrames (r), 500.0));
+
+    CHECK (near (clampStretchBeats (0.0), kMinStretchBeats));
+    CHECK (near (clampStretchBeats (1000.0), kMaxStretchBeats));
+}
+
+static void testStretchGuess()
+{
+    const double sr = 44100.0;
+    // 2 s at 120 BPM: 4 beats. At 70 BPM: 2 beats (60 BPM) beats 4 (120).
+    CHECK (near (guessStretchBeats (2.0 * sr, sr, 120.0), 4.0));
+    CHECK (near (guessStretchBeats (2.0 * sr, sr, 70.0), 2.0));
+    // A 92 BPM one-bar loop guessed at a 100 BPM project: 4 beats.
+    CHECK (near (guessStretchBeats (4.0 * 60.0 / 92.0 * sr, sr, 100.0), 4.0));
+    // A two-bar loop at 128 BPM in a 128 BPM project: 8 beats.
+    CHECK (near (guessStretchBeats (8.0 * 60.0 / 128.0 * sr, sr, 128.0), 8.0));
+}
+
+// Rising zero crossings per second, to measure pitch.
+static double frequencyOf (const std::vector<float>& x, double sr, size_t from, size_t to)
+{
+    int crossings = 0;
+    for (size_t i = from + 1; i < to; ++i)
+        if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+            ++crossings;
+    return crossings * sr / (double) (to - from);
+}
+
+static double rms (const std::vector<float>& x, size_t from, size_t to)
+{
+    double sum = 0.0;
+    for (size_t i = from; i < to; ++i)
+        sum += (double) x[i] * x[i];
+    return std::sqrt (sum / (double) (to - from));
+}
+
+static void testTimeStretchKeepsPitch()
+{
+    const double sr = 48000.0, hz = 440.0;
+    const int length = 48000; // 1 s
+    std::vector<float> left ((size_t) length), right ((size_t) length);
+    for (int i = 0; i < length; ++i)
+    {
+        left[(size_t) i] = 0.5f * (float) std::sin (2.0 * M_PI * hz * i / sr);
+        right[(size_t) i] = 0.25f * (float) std::sin (2.0 * M_PI * hz * i / sr);
+    }
+    const float* in[] { left.data(), right.data() };
+
+    for (double factor : { 0.75, 1.5, 2.0 })
+    {
+        const auto out = timeStretch (in, 2, 0, length, factor, sr);
+        CHECK (out.size() == 2);
+        const auto expected = (size_t) std::llround (length * factor);
+        CHECK (out[0].size() == expected && out[1].size() == expected);
+
+        // Same pitch and level in the middle, whatever the length.
+        const size_t a = expected / 4, b = expected * 3 / 4;
+        CHECK (std::abs (frequencyOf (out[0], sr, a, b) - hz) < 5.0);
+        CHECK (std::abs (rms (out[0], a, b) - 0.5 / std::sqrt (2.0)) < 0.06);
+        CHECK (std::abs (rms (out[1], a, b) - 0.25 / std::sqrt (2.0)) < 0.03);
+    }
+
+    // Part of the input only, and a span shorter than the stretcher's window.
+    const auto part = timeStretch (in, 1, 1000, 2000, 1.5, sr);
+    CHECK (part.size() == 1 && part[0].size() == 3000);
+    const auto tiny = timeStretch (in, 1, 0, 64, 2.0, sr);
+    CHECK (tiny.size() == 1 && tiny[0].size() == 128);
+
+    CHECK (timeStretch (in, 2, 0, 0, 1.5, sr).empty());
+}
+
 int main()
 {
     testStepLengths();
@@ -723,6 +820,9 @@ int main()
     testFilterSmoothing();
     testFilterTypeCrossfade();
     testVoiceAppliesFilter();
+    testStretchMath();
+    testStretchGuess();
+    testTimeStretchKeepsPitch();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");

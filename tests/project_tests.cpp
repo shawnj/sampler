@@ -47,6 +47,8 @@ static void testRoundTrip()
     state.tracks[2].filterResonance = 0.4f;
     state.tracks[3].pitchSemitones = 24.0f;
     state.tracks[3].filterType = sampler::FilterType::highPass;
+    state.tracks[2].stretchOn = true;
+    state.tracks[2].stretchBeats = 8.0;
     state.tracks[0].name = "Kick";
     state.tracks[2].name = "  Break\nloop  "; // cleaned on save: one line, trimmed
 
@@ -110,6 +112,11 @@ static void testRoundTrip()
     CHECK (juce::approximatelyEqual (back.tracks[3].pitchSemitones, 24.0f));
     CHECK (back.tracks[3].filterType == sampler::FilterType::highPass);
     CHECK (juce::approximatelyEqual (back.tracks[3].filterCutoff, sampler::kDefaultCutoffHz));
+
+    // Stretch to BPM.
+    CHECK (! t0.stretchOn);
+    CHECK (t2.stretchOn);
+    CHECK (juce::approximatelyEqual (t2.stretchBeats, 8.0));
 
     // Saving again over itself does not duplicate samples already inside.
     CHECK (project::save (back, folder).isEmpty());
@@ -176,7 +183,11 @@ static void testErrors()
     state.tracks[0].pitchSemitones = 5.0f;
     state.tracks[0].filterType = sampler::FilterType::lowPass;
     state.tracks[0].filterCutoff = 300.0f;
+    state.tracks[0].stretchOn = true;
+    state.tracks[0].stretchBeats = 2.0;
     CHECK (project::load (old, state).isEmpty());
+    CHECK (! state.tracks[0].stretchOn); // ...and Stretch to BPM off
+    CHECK (juce::approximatelyEqual (state.tracks[0].stretchBeats, 4.0));
     CHECK (juce::approximatelyEqual (state.tracks[0].pitchSemitones, 0.0f));
     CHECK (juce::approximatelyEqual (state.tracks[0].pitchCents, 0.0f));
     CHECK (state.tracks[0].filterType == sampler::FilterType::off);

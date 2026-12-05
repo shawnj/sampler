@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Sequencer.h"
+#include "TimeStretch.h"
 #include "TrackFx.h"
 #include "Voice.h"
 
@@ -24,6 +25,21 @@ struct SampleData
     double getLengthSeconds() const noexcept { return (double) getLength() / sampleRate; }
 };
 
+// A time-stretched copy of part of a sample (Stretch to BPM). Source frame x
+// plays at frame (x - sourceStart) * scale of buffer. Immutable once made.
+struct StretchedSample
+{
+    std::shared_ptr<const SampleData> source;
+    juce::AudioBuffer<float> buffer;
+    double sourceStart = 0.0; // first source frame stretched
+    double sourceCount = 0.0; // source frames stretched
+    double factor = 1.0;      // requested output / input length
+    double scale = 1.0;       // actual output / input length
+
+    double toPlayed (double sourceFrame) const noexcept { return (sourceFrame - sourceStart) * scale; }
+    double toSource (double playedFrame) const noexcept { return sourceStart + playedFrame / scale; }
+};
+
 // The six sample tracks and their voices.
 //
 // Threads: the message thread loads samples and edits markers; the MIDI
@@ -33,7 +49,11 @@ struct SampleData
 class SamplerEngine
 {
 public:
-    SamplerEngine();
+    // With backgroundStretching, Stretch to BPM re-renders on a worker thread
+    // whenever a setting it depends on changes (the app). Without it nothing
+    // is stretched until updateStretch() is called (offline export).
+    explicit SamplerEngine (bool backgroundStretching = true);
+    ~SamplerEngine();
 
     // --- Message thread -----------------------------------------------------
 
@@ -76,6 +96,25 @@ public:
     float getFilterResonance (int track) const { return tracks[(size_t) track].filterResonance.load(); }
     void setFilter (int track, sampler::FilterType type, float cutoffHz, float resonance);
 
+    // Stretch to BPM: when on, the track's span (the loop in loop mode, else
+    // Start to End) is time-stretched, pitch kept, to last `beats` at the
+    // tempo. Loading a sample turns it off.
+    bool isStretchOn (int track) const { return tracks[(size_t) track].stretchOn.load(); }
+    double getStretchBeats (int track) const { return tracks[(size_t) track].stretchBeats.load(); }
+    void setStretch (int track, bool on, double beats);
+
+    // Project tempo, for Stretch to BPM.
+    double getTempo() const { return tempo.load(); }
+    void setTempo (double bpm);
+
+    // Renders the track's stretched copy now, on the calling thread (not the
+    // audio thread), if its settings changed since the last one.
+    void updateStretch (int track);
+
+    // True when the track is set to stretch and the audio it plays matches its
+    // current settings (false while a new stretch is being rendered).
+    bool isStretchReady (int track) const;
+
     // Current play position in source frames, or -1 when silent.
     double getPlayPosition (int track) const { return tracks[(size_t) track].playPosition.load(); }
 
@@ -98,6 +137,11 @@ public:
     static constexpr int64_t maxFileFrames = 48000 * 60 * 10; // 10 minutes at 48 kHz
 
 private:
+    class StretchWorker;
+
+    void requestStretch (int track);
+    bool stretchAffectedBy (int track) const { return tracks[(size_t) track].stretchOn.load(); }
+
     struct Track
     {
         std::shared_ptr<const SampleData> sample; // guarded by lock
@@ -108,7 +152,14 @@ private:
         std::atomic<float> pitchSemitones { 0.0f }, pitchCents { 0.0f };
         std::atomic<int> filterType { (int) sampler::FilterType::off };
         std::atomic<float> filterCutoff { sampler::kDefaultCutoffHz }, filterResonance { sampler::kDefaultResonance };
+        std::atomic<bool> stretchOn { false };
+        std::atomic<double> stretchBeats { 4.0 };
+        std::shared_ptr<const StretchedSample> stretched; // guarded by lock
         sampler::Voice voice;          // audio thread only
+        // The audio the voice is reading and how it maps to source frames, so
+        // a new stretch landing mid-note carries on from the same spot.
+        const void* voiceBuffer = nullptr;     // audio thread only
+        double voiceStart = 0.0, voiceScale = 1.0; // audio thread only
         sampler::GainRamp mix;         // audio thread only
         sampler::TrackFilter filter;   // audio thread only
     };
@@ -120,6 +171,9 @@ private:
     std::atomic<uint32_t> pendingTriggers { 0 }, pendingReleases { 0 }, pendingStopAll { 0 };
     std::array<std::atomic<float>, sampler::kNumTracks> pendingVelocity {};
     std::atomic<double> outputRate { 44100.0 };
+    std::atomic<double> tempo { 120.0 };
+
+    std::unique_ptr<StretchWorker> worker; // last, so it stops before the tracks go
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SamplerEngine)
 };

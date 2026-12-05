@@ -27,8 +27,14 @@ MainComponent::MainComponent()
         if (! shouldPlay)
             engine.stopAll();
     };
-    transport.onBpmChanged = [this] (double bpm) { sequencer.setBpm (bpm); };
+    transport.onBpmChanged = [this] (double bpm)
+    {
+        sequencer.setBpm (bpm);
+        engine.setTempo (bpm);
+        loopEditor.tempoChanged();
+    };
     sequencer.setBpm (transport.getBpm());
+    engine.setTempo (transport.getBpm());
     transport.onRecordChanged = [this] (bool shouldRecord)
     {
         if (shouldRecord)
@@ -411,6 +417,7 @@ void MainComponent::resetTracks()
 
     transport.setBpm (120.0);
     sequencer.setBpm (120.0);
+    engine.setTempo (120.0);
     projectFolder = juce::File();
     selectTrack (0);
     loopEditor.sampleChanged();
@@ -471,6 +478,8 @@ ProjectState MainComponent::captureProject() const
         t.filterType = engine.getFilterType (i);
         t.filterCutoff = engine.getFilterCutoff (i);
         t.filterResonance = engine.getFilterResonance (i);
+        t.stretchOn = engine.isStretchOn (i);
+        t.stretchBeats = engine.getStretchBeats (i);
         t.name = lane.getTrackName();
     }
 
@@ -506,12 +515,14 @@ juce::String MainComponent::applyProject (const juce::File& folder)
 
         engine.setRegion (i, t.region);
         engine.setLooping (i, t.region.loop);
+        engine.setStretch (i, t.stretchOn, t.stretchBeats);
         trackFiles[(size_t) i] = t.sample;
         lanes[(size_t) i]->setSampleName (t.sample.getFileNameWithoutExtension());
     }
 
     transport.setBpm (state.bpm);
     sequencer.setBpm (state.bpm);
+    engine.setTempo (state.bpm);
     projectFolder = folder;
     settings.setLastProject (folder);
     selectTrack (0);
@@ -783,6 +794,8 @@ exporter::Pattern MainComponent::capturePattern() const
         t.filterType = engine.getFilterType (i);
         t.filterCutoff = engine.getFilterCutoff (i);
         t.filterResonance = engine.getFilterResonance (i);
+        t.stretchOn = engine.isStretchOn (i);
+        t.stretchBeats = engine.getStretchBeats (i);
         t.noteValue = lane.getNoteValue();
         t.numSteps = lane.getNumSteps();
         t.stepMask = lane.getStepMask();

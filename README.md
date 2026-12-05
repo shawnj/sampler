@@ -8,6 +8,7 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 - A loop editor per track with start, end and loop markers, plus one-shot or loop playback
 - Per-track volume and pan knobs, an editable track name, and a mute button on each lane
 - Per-track pitch (-24 to +24 semitones, plus fine tune in cents) and a filter (low-pass, high-pass or band-pass, with cutoff and resonance)
+- Stretch to BPM: time-stretch a track's sample or loop, keeping its pitch, so it plays in time at the project tempo
 - A drum player with one lane per track. Each lane has its own note value (1/4, 1/8 or 1/16), a pattern length of 1 or 2 bars, and a step count (1 to 32) for custom lengths.
 - A BPM transport (Space to play or stop) that keeps every lane in sync
 - Recording from an audio input at a chosen bit depth and sample rate, into a recordings folder you can change
@@ -25,7 +26,7 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 | v0.3 | Sequencer playback of the lanes, per-lane mute | Done |
 | v0.4 | Recording from audio input | Done |
 | v0.5 | Save/open projects, reopen last project | Done |
-| Since v0.5 | App icon, volume/pan knobs, track names, pitch and filter, 6 tracks, export, 1 or 2 bar lanes, choosable recordings folder | Done |
+| Since v0.5 | App icon, volume/pan knobs, track names, pitch and filter, 6 tracks, export, 1 or 2 bar lanes, choosable recordings folder, Stretch to BPM | Done |
 
 ## Using it
 
@@ -34,11 +35,12 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 - **Loop:** turn on **Loop** to show the orange Loop Start and Loop End markers along the top. In loop mode, the track plays from Start to Loop End, then repeats the shaded loop.
 - **Volume, pan and names:** each lane has **Vol** and **Pan** knobs. Hover over a knob to see its value in the caption, and double-click it to reset (0 dB or centre). Double-click a lane's name to rename the track.
 - **Pitch and filter:** under the track's toolbar, **Pitch** shifts the track in semitones and **Fine** in cents. Pitch works like a classic sampler, so higher also plays shorter. Pick a **Filter** type, then set **Cutoff** and **Res** (resonance). Changes apply while the track plays and glide smoothly, and double-clicking a knob resets it.
+- **Stretch to BPM:** turn on **Stretch to BPM** and pick how many beats the sample lasts (the app guesses from its length and the project tempo). In Loop mode that is the loop, from Loop Start to Loop End; in one-shot mode it is Start to End. The track is then time-stretched, keeping its pitch, so those beats fit the project BPM, and it follows BPM changes. The line beside it shows the sample's own tempo and the playback speed. With it on, **Pitch** no longer changes the length. Stretching is best within about 0.75x to 1.5x speed and is limited to 4x either way. A new stretch takes a moment to render after a change; until then the previous one keeps playing.
 - **Play:** click **Preview**, or play the track's MIDI note (36 to 41 by default). In loop mode, MIDI note-off or a second click of Preview stops the loop.
 - **Program a beat:** click steps in a lane to turn them on, or drag across steps to paint several. Set each lane's note value (4ths, 8ths, 16ths) and length (**1 bar** or **2 bars**), then press **Play**. Switching a lane from 1 to 2 bars copies bar 1 into bar 2 so you can vary it; switching back to 1 bar keeps bar 1. A line in the grid marks where bar 2 starts. You can also set the step count by hand, which shows the length as **Custom**. Lanes with different lengths cycle independently, so a 3-step lane against a 16-step lane gives a polyrhythm. **M** mutes a lane.
 - **Record:** choose your input device and channels, sample rate and bit depth in **Settings**, select a track, and click **Rec**. The button shows the elapsed time. Click it again to stop, and the take loads into that track, ready to trim and loop. Takes are saved as WAV files in `~/Music/Sampler/Recordings` by default. To save them somewhere else, click **Change…** next to the folder in **Settings**; the choice is remembered, and if that folder goes missing (for example an unplugged drive) recordings go to the default folder until it is back. **Show in Finder** opens the current folder. The first time you record, macOS asks for microphone access.
-- **Projects:** use **Project** > New, Open, Save or Save As, or press Cmd+N, Cmd+O, Cmd+S or Cmd+Shift+S. A project is a `Name.sampler` folder (by default in `~/Music/Sampler/Projects`) holding `project.json` and copies of its samples. Copying the folder to another Mac takes everything with it. It saves samples, Start/End and loop markers, loop mode, lane patterns, note values, step counts, mutes, volume, pan, track names, pitch, filter settings and BPM for all six tracks. Projects saved with four tracks open with Tracks 5 and 6 empty. The last project reopens when you start the app.
-- **Export:** click **Export** to render the pattern to a file. Pick WAV or AIFF, 16-bit, 24-bit or 32-bit, a sample rate, and a length: **One full pattern cycle** (until every lane is back at its first step, so the file loops seamlessly) or a number of bars (1 to 64). Turn on **stems** to also write one file per track that plays, named like `Beat - 2 Snare.wav`. Turn on **ring out** to let the last hits finish past the end. Export renders offline at the project BPM with volume, pan, pitch, filter and mutes applied, so it works while the app plays and sounds the same. Exports go to `~/Music/Sampler/Exports` by default. If the mix peaks above 0 dB in a 16-bit or 24-bit file, the app warns you; 32-bit float WAV never clips.
+- **Projects:** use **Project** > New, Open, Save or Save As, or press Cmd+N, Cmd+O, Cmd+S or Cmd+Shift+S. A project is a `Name.sampler` folder (by default in `~/Music/Sampler/Projects`) holding `project.json` and copies of its samples. Copying the folder to another Mac takes everything with it. It saves samples, Start/End and loop markers, loop mode, lane patterns, note values, step counts, mutes, volume, pan, track names, pitch, filter settings, Stretch to BPM and BPM for all six tracks. Projects saved with four tracks open with Tracks 5 and 6 empty. The last project reopens when you start the app.
+- **Export:** click **Export** to render the pattern to a file. Pick WAV or AIFF, 16-bit, 24-bit or 32-bit, a sample rate, and a length: **One full pattern cycle** (until every lane is back at its first step, so the file loops seamlessly) or a number of bars (1 to 64). Turn on **stems** to also write one file per track that plays, named like `Beat - 2 Snare.wav`. Turn on **ring out** to let the last hits finish past the end. Export renders offline at the project BPM with volume, pan, pitch, filter, Stretch to BPM and mutes applied, so it works while the app plays and sounds the same. Exports go to `~/Music/Sampler/Exports` by default. If the mix peaks above 0 dB in a 16-bit or 24-bit file, the app warns you; 32-bit float WAV never clips.
 - **Play/Stop:** press Space.
 - **Tempo:** change the BPM at any time; lanes stay in sync.
 - **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to six files into Tracks 1 to 6.
@@ -56,13 +58,13 @@ On macOS 15 and later, right-clicking the app and choosing **Open** no longer by
 
 ## Build from source
 
-You need macOS 13 or later on Apple silicon, Xcode 15 or later (or the Command Line Tools), and CMake 3.22 or later (`brew install cmake`).
+You need macOS 13 or later on Apple silicon, Xcode 15 or later (or the Command Line Tools), and CMake 3.25 or later (`brew install cmake`).
 
 ```sh
 git clone https://github.com/shawnj/sampler.git ~/repos/sampler
 cd ~/repos/sampler
 
-# Command-line build. The first configure downloads JUCE (about 1 minute).
+# Command-line build. The first configure downloads JUCE and Signalsmith Stretch (about 1 minute).
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release -j
 open build/Sampler_artefacts/Release/Sampler.app
@@ -84,7 +86,7 @@ To use a local JUCE checkout instead of downloading one, add `-DJUCE_SOURCE_DIR=
 
 ```text
 src/         App entry point, main window, persistent settings
-src/core/    Code with no JUCE dependency (timing, MIDI mapping, sequencer, mixer, pitch/filter, pattern length), unit tested
+src/core/    Code with no JUCE dependency (timing, MIDI mapping, sequencer, mixer, pitch/filter, pattern length, time-stretch), unit tested
 src/engine/  Audio engine, recorder and offline pattern exporter
 src/ui/      Transport bar, loop editor, lanes, Settings and Export windows
 src/project/ Project save/load (.sampler folders)
@@ -97,3 +99,5 @@ tools/       make_icon.py regenerates the icon PNG and .icns from icon.svg
 ## License
 
 This project is licensed under the GNU Affero General Public License v3, the same open-source license that JUCE is used under here. See [LICENSE](LICENSE).
+
+Time-stretching uses [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear), both MIT licensed.
