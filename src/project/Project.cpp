@@ -137,6 +137,7 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("steps", t.numSteps);
         o->setProperty ("pattern", juce::String::toHexString ((juce::int64) t.stepMask));
         o->setProperty ("muted", t.muted);
+        o->setProperty ("soloed", t.soloed);
         o->setProperty ("volumeDb", t.volumeDb);
         o->setProperty ("pan", t.pan);
         o->setProperty ("pitchSemitones", t.pitchSemitones);
@@ -193,6 +194,7 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.numSteps = sampler::clampSteps (v.getProperty ("steps", 16));
             t.stepMask = (uint32_t) v.getProperty ("pattern", "0").toString().getHexValue64();
             t.muted = v.getProperty ("muted", false);
+            t.soloed = v.getProperty ("soloed", false);
             t.volumeDb = sampler::clampVolumeDb ((float) v.getProperty ("volumeDb", sampler::kDefaultVolumeDb));
             t.pan = sampler::clampPan ((float) v.getProperty ("pan", 0.0f));
             t.pitchSemitones = sampler::clampSemitones ((float) v.getProperty ("pitchSemitones", 0.0f));

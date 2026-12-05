@@ -126,6 +126,12 @@ public:
     void release (int track); // stops a looping track (MIDI note-off)
     void stopAll();
 
+    // Mute and solo: when a track becomes silenced, any sound it is still
+    // playing fades out at once (in a few milliseconds) instead of ringing on.
+    // The sequencer stops triggering it separately (Sequencer::setMuted).
+    // Hits played after that (e.g. from MIDI) still sound.
+    void setSilenced (int track, bool silenced);
+
     // --- Audio thread -------------------------------------------------------
 
     void prepare (double outputSampleRate);
@@ -154,6 +160,8 @@ private:
         std::atomic<float> filterCutoff { sampler::kDefaultCutoffHz }, filterResonance { sampler::kDefaultResonance };
         std::atomic<bool> stretchOn { false };
         std::atomic<double> stretchBeats { 4.0 };
+        std::atomic<bool> silenced { false };
+        bool wasSilenced = false;      // audio thread only
         std::shared_ptr<const StretchedSample> stretched; // guarded by lock
         sampler::Voice voice;          // audio thread only
         // The audio the voice is reading and how it maps to source frames, so

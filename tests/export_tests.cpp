@@ -191,6 +191,35 @@ static void testStemsSumToMix()
     CHECK (! silent (exporter::renderToBuffer (p, rate, len, false, 5), 0, len));
 }
 
+static void testSoloApplies()
+{
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (64), 1u, 16);      // hits at step 1
+    p.tracks[1] = makeTrack (makeSample (64), 0b10000u, 16); // hits at step 5
+    p.tracks[2] = makeTrack (makeSample (64), 1u, 3, sampler::NoteValue::quarter);
+    const int len = 16 * sixteenth;
+
+    // Solo track 2: track 1 is left out of the mix.
+    p.tracks[1].soloed = true;
+    CHECK (p.anySoloed());
+    CHECK (! p.sounds (0));
+    CHECK (p.sounds (1));
+    CHECK (! p.sounds (2));
+    auto b = exporter::renderToBuffer (p, rate, len);
+    CHECK (silent (b, 0, 4 * sixteenth));
+    CHECK (firstSound (b, 0) == 4 * sixteenth);
+
+    // A track silenced by solo does not stretch the cycle (track 3 would make it 48).
+    exporter::Options o;
+    CHECK (exporter::lengthInSixteenths (p, o) == 16);
+
+    // Mute wins over solo.
+    p.tracks[1].muted = true;
+    CHECK (! p.sounds (1));
+    b = exporter::renderToBuffer (p, rate, len);
+    CHECK (silent (b, 0, len));
+}
+
 static void testRingOut()
 {
     exporter::Pattern p;
@@ -378,6 +407,38 @@ static void testStretchToBpm()
     CHECK (std::abs (soundEnd (b) - 24000) < 600);
 }
 
+static void testSilencingCutsRingingSound()
+{
+    // Muting or soloing another lane cuts a sound that is already playing
+    // straight away, rather than letting it ring to its end.
+    SamplerEngine engine;
+    engine.setSample (0, makeSample (48000)); // one second
+    engine.prepare (rate);
+    engine.trigger (0, 1.0f);
+
+    juce::AudioBuffer<float> out (2, 2048);
+    auto renderBlock = [&] (int start)
+    {
+        float* ptrs[] { out.getWritePointer (0, start), out.getWritePointer (1, start) };
+        engine.render (ptrs, 2, 512);
+    };
+
+    out.clear();
+    renderBlock (0);
+    CHECK (! silent (out, 0, 512));
+
+    engine.setSilenced (0, true);
+    renderBlock (512);
+    CHECK (silent (out, 512 + 200, 1024)); // faded out within a few ms
+    renderBlock (1024);
+    CHECK (silent (out, 1024, 1536));
+
+    // While silenced, a new hit (e.g. a MIDI pad) still plays.
+    engine.trigger (0, 1.0f);
+    renderBlock (1536);
+    CHECK (! silent (out, 1536, 2048));
+}
+
 static void testLiveStretchWorker()
 {
     // The app's engine stretches on its worker thread and plays the original
@@ -424,10 +485,12 @@ int main()
     testMixSettingsApply();
     testCycleAndBars();
     testStemsSumToMix();
+    testSoloApplies();
     testRingOut();
     testWritesFiles();
     testStretchToBpm();
     testLiveStretchWorker();
+    testSilencingCutsRingingSound();
 
     if (failures == 0)
         std::printf ("All export tests passed\n");

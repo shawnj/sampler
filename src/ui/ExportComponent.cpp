@@ -109,15 +109,15 @@ void ExportComponent::updateSummary()
     const auto options = getOptions();
 
     int sounding = 0;
-    for (const auto& t : pattern.tracks)
-        sounding += t.sounds() ? 1 : 0;
+    for (int i = 0; i < sampler::kNumTracks; ++i)
+        sounding += pattern.sounds (i) ? 1 : 0;
 
     const auto cycle = pattern.cycle();
     cycleButton.setButtonText ("One full pattern cycle (" + barsText (cycle.sixteenths) + (cycle.capped ? ", the most allowed)" : ")"));
 
     if (sounding == 0)
     {
-        summary.setText ("Nothing plays yet: give a lane a sample and some steps, and make sure it is not muted.",
+        summary.setText ("Nothing plays yet: give a lane a sample and some steps, and make sure it is not muted (or left out by solo).",
                          juce::dontSendNotification);
         exportButton.setEnabled (false);
         return;
@@ -131,7 +131,7 @@ void ExportComponent::updateSummary()
     text << "Stereo mix of " << sounding << (sounding == 1 ? " track" : " tracks");
     if (options.stems)
         text << ", plus " << sounding << (sounding == 1 ? " stem" : " stems");
-    text << ". Volume, pan, pitch, filter and mute are applied as you hear them.";
+    text << ". Volume, pan, pitch, filter, mute and solo are applied as you hear them.";
 
     summary.setText (text, juce::dontSendNotification);
     exportButton.setEnabled (true);

@@ -76,6 +76,16 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
     };
     addAndMakeVisible (muteButton);
 
+    soloButton.setClickingTogglesState (true);
+    soloButton.setTooltip ("Solo this lane: while any lane is soloed, only soloed lanes play");
+    soloButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3aa676));
+    soloButton.onClick = [this]
+    {
+        if (onSoloChanged)
+            onSoloChanged (track, soloButton.getToggleState());
+    };
+    addAndMakeVisible (soloButton);
+
     // Volume: -inf .. +6 dB, skewed so 0 dB sits about three quarters round.
     volumeKnob.setRange (sampler::kMinVolumeDb, sampler::kMaxVolumeDb, 0.1);
     volumeKnob.setSkewFactorFromMidPoint (-12.0);
@@ -129,7 +139,7 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
 }
 
 void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
-                        float volumeDb, float pan)
+                        float volumeDb, float pan, bool soloed)
 {
     volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
     panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
@@ -146,8 +156,11 @@ void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, 
     updateBarsBox();
 
     muteButton.setToggleState (muted, juce::dontSendNotification);
+    soloButton.setToggleState (soloed, juce::dontSendNotification);
     if (onMuteChanged)
         onMuteChanged (track, muted);
+    if (onSoloChanged)
+        onSoloChanged (track, soloed);
 
     patternChanged();
 }
@@ -285,6 +298,14 @@ void LaneRow::flash()
         });
 }
 
+void LaneRow::setSilencedBySolo (bool silenced)
+{
+    if (silenced == silencedBySolo)
+        return;
+    silencedBySolo = silenced;
+    grid.repaint();
+}
+
 void LaneRow::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
@@ -310,6 +331,8 @@ void LaneRow::resized()
     auto names = area.removeFromLeft (110);
     nameLabel.setBounds (names.removeFromTop (names.getHeight() / 2 + 2));
     sampleLabel.setBounds (names);
+    soloButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
+    area.removeFromRight (4);
     muteButton.setBounds (area.removeFromRight (30).withSizeKeepingCentre (30, 26));
     area.removeFromRight (4);
     // Each knob sits above its caption.
@@ -403,7 +426,7 @@ void LaneRow::StepGrid::paint (juce::Graphics& g)
         const bool onBeat = i % stepsPerBeat == 0;
         const auto off = juce::Colours::white.withAlpha (onBeat ? 0.16f : 0.08f);
 
-        const auto on = lane.muteButton.getToggleState() ? stepOnColour.withAlpha (0.35f) : stepOnColour;
+        const auto on = (lane.muteButton.getToggleState() || lane.silencedBySolo) ? stepOnColour.withAlpha (0.35f) : stepOnColour;
         g.setColour (lane.steps[(size_t) i] ? on : off);
         g.fillRoundedRectangle (cell, 4.0f);
 

@@ -79,6 +79,7 @@ static void testRoundTrip()
     CHECK (t0.numSteps == 4);
     CHECK (t0.stepMask == 0b1011u);
     CHECK (! t0.muted);
+    CHECK (! t0.soloed);
     CHECK (t0.name == "Kick");
     CHECK (back.tracks[1].name.isEmpty());
     CHECK (back.tracks[2].name == "Break loop");
@@ -238,6 +239,7 @@ static void testSixTracks()
     state.tracks[5].name = "Hat";
     state.tracks[5].stepMask = 0xFFFFu;
     state.tracks[5].muted = true;
+    state.tracks[4].soloed = true;
 
     const auto folder = scratch.getChildFile ("Six.sampler");
     CHECK (project::save (state, folder).isEmpty());
@@ -254,6 +256,8 @@ static void testSixTracks()
     CHECK (back.tracks[5].name == "Hat");
     CHECK (back.tracks[5].stepMask == 0xFFFFu);
     CHECK (back.tracks[5].muted);
+    CHECK (back.tracks[4].soloed);
+    CHECK (! back.tracks[5].soloed);
     CHECK (project::displayTrackName (4, back.tracks[4].name) == "Track 5");
 
     scratch.deleteRecursively();

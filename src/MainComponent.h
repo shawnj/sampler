@@ -81,6 +81,7 @@ private:
     juce::String applyProject (const juce::File& folder);
     ProjectState captureProject() const;
     void resetTracks();
+    void updateMuteSolo();
     void updateWindowTitle();
     bool hasContent() const;
 

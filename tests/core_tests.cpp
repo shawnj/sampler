@@ -794,6 +794,18 @@ static void testTimeStretchKeepsPitch()
     CHECK (timeStretch (in, 2, 0, 0, 1.5, sr).empty());
 }
 
+static void testMuteAndSolo()
+{
+    // No solo anywhere: only mute matters.
+    CHECK (isTrackAudible (false, false, false));
+    CHECK (! isTrackAudible (true, false, false));
+    // A solo somewhere: only soloed tracks are heard.
+    CHECK (isTrackAudible (false, true, true));
+    CHECK (! isTrackAudible (false, false, true));
+    // Mute wins over solo.
+    CHECK (! isTrackAudible (true, true, true));
+}
+
 int main()
 {
     testStepLengths();
@@ -811,6 +823,7 @@ int main()
     testSequencerPolymeter();
     testSequencerMuteAndStop();
     testVolumeAndPanLaws();
+    testMuteAndSolo();
     testGainRampIsSmooth();
     testVoiceAppliesMix();
     testPitchMath();
