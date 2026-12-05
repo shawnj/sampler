@@ -76,6 +76,10 @@ public:
     bool isActive() const noexcept { return active; }
     double getPosition() const noexcept { return position; }
 
+    // Moves the read position (a new stretched copy of the sample replaced
+    // the one it was reading). The next render carries on from there.
+    void setPosition (double newPosition) noexcept { position = newPosition; }
+
     // Adds numFrames of output to out[0..numOut). A mono source plays on both
     // outputs; a stereo source plays left/right. The region is passed on every
     // call so marker edits take effect while the voice plays. If filter is

@@ -144,6 +144,8 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("filterType", filterTypeName (t.filterType));
         o->setProperty ("filterCutoffHz", t.filterCutoff);
         o->setProperty ("filterResonance", t.filterResonance);
+        o->setProperty ("stretchToBpm", t.stretchOn);
+        o->setProperty ("stretchBeats", t.stretchBeats);
         if (const auto name = cleanTrackName (t.name); name.isNotEmpty())
             o->setProperty ("name", name);
         tracks.add (juce::var (o));
@@ -198,6 +200,8 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.filterType = filterTypeFromName (v.getProperty ("filterType", "off").toString());
             t.filterCutoff = sampler::clampCutoff ((float) v.getProperty ("filterCutoffHz", sampler::kDefaultCutoffHz));
             t.filterResonance = sampler::clampResonance ((float) v.getProperty ("filterResonance", sampler::kDefaultResonance));
+            t.stretchOn = v.getProperty ("stretchToBpm", false);
+            t.stretchBeats = sampler::clampStretchBeats ((double) v.getProperty ("stretchBeats", 4.0));
             t.name = cleanTrackName (v.getProperty ("name", {}).toString());
         }
     }

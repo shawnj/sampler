@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.25)
 
 # Apple silicon, macOS 13+. Must be set before project().
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target architectures")
@@ -15,8 +15,26 @@ option(SAMPLER_BUILD_TESTS "Build the engine unit tests" ON)
 # ---------------------------------------------------------------------------
 # Engine core: plain C++ with no JUCE dependency, so it is easy to unit test.
 # ---------------------------------------------------------------------------
+include(FetchContent)
+
+# Signalsmith Stretch (MIT): time-stretching for "Stretch to BPM". Header-only,
+# with Signalsmith Linear (MIT, the version Stretch 1.4.0 pins), which uses
+# Accelerate on macOS. SYSTEM keeps their warnings out of our build.
+FetchContent_Declare(signalsmith-linear
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/linear.git
+    GIT_TAG 0.6.4
+    GIT_SHALLOW TRUE
+    SYSTEM)
+FetchContent_Declare(signalsmith-stretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG 1.4.0
+    GIT_SHALLOW TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
+
 add_library(sampler_core INTERFACE)
 target_include_directories(sampler_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+target_link_libraries(sampler_core INTERFACE signalsmith-stretch)
 
 if(SAMPLER_BUILD_TESTS)
     enable_testing()
@@ -31,7 +49,6 @@ endif()
 # JUCE (AGPLv3). Pinned to a release tag; use -DJUCE_SOURCE_DIR=<path> to point
 # at a local checkout instead of downloading.
 # ---------------------------------------------------------------------------
-include(FetchContent)
 set(JUCE_SOURCE_DIR "" CACHE PATH "Optional local JUCE checkout")
 if(JUCE_SOURCE_DIR)
     add_subdirectory(${JUCE_SOURCE_DIR} ${CMAKE_BINARY_DIR}/juce EXCLUDE_FROM_ALL)

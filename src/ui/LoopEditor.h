@@ -13,8 +13,9 @@
 // Start/End (blue) set what plays. In Loop mode, Loop Start/Loop End (orange)
 // set the region that repeats; the shaded area is the loop. Drag a marker to
 // move it. A white line shows the play position. Under the toolbar sit the
-// track's sound controls: pitch (semitones + fine cents) and the filter
-// (type, cutoff, resonance).
+// track's sound controls: pitch (semitones + fine cents), the filter
+// (type, cutoff, resonance) and Stretch to BPM (on/off and how many beats the
+// sample lasts).
 class LoopEditor final : public juce::Component
 {
 public:
@@ -29,6 +30,9 @@ public:
 
     // Called by the UI timer to move the play cursor.
     void updatePlayPosition();
+
+    // The project tempo changed (Stretch to BPM info shows the new ratio).
+    void tempoChanged() { updateStretchInfo(); }
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -48,6 +52,8 @@ private:
     void refreshSoundControls();
     void pitchChanged();
     void filterChanged();
+    void stretchChanged (bool guessBeats);
+    void updateStretchInfo();
     void updateKnobCaptions (const juce::Component* leaving = nullptr);
     void updateLabels();
     float frameToX (double frame) const;
@@ -76,8 +82,12 @@ private:
     Knob cutoffKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     Knob resonanceKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::ComboBox filterTypeBox;
+    juce::ToggleButton stretchToggle { "Stretch to BPM" };
+    juce::ComboBox beatsBox;
+    juce::Label stretchInfo;
     juce::Label semitoneLabel { {}, "Pitch" }, centsLabel { {}, "Fine" }, filterLabel { {}, "Filter" },
-        cutoffLabel { {}, "Cutoff" }, resonanceLabel { {}, "Res" };
+        cutoffLabel { {}, "Cutoff" }, resonanceLabel { {}, "Res" }, stretchLabel { {}, "Tempo" },
+        beatsLabel { {}, "Sample length" };
 
     juce::Rectangle<int> waveformArea;
 

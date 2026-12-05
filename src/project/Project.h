@@ -3,6 +3,7 @@
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Timing.h"
+#include "TimeStretch.h"
 #include "TrackFx.h"
 #include "Voice.h"
 
@@ -28,6 +29,9 @@ struct TrackState
     sampler::FilterType filterType = sampler::FilterType::off;
     float filterCutoff = sampler::kDefaultCutoffHz;
     float filterResonance = sampler::kDefaultResonance;
+    // Stretch to BPM; missing in older projects: off.
+    bool stretchOn = false;
+    double stretchBeats = 4.0;
     juce::String name;                          // empty = default "Track N"
 };
 
