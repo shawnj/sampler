@@ -410,7 +410,9 @@ void MainComponent::updateMuteSolo()
         auto* lane = lanes[(size_t) i].get();
         if (lane == nullptr)
             continue;
-        sequencer.setMuted (i, ! sampler::isTrackAudible (lane->isMuted(), lane->isSoloed(), anySoloed));
+        const bool silenced = ! sampler::isTrackAudible (lane->isMuted(), lane->isSoloed(), anySoloed);
+        sequencer.setMuted (i, silenced);
+        engine.setSilenced (i, silenced); // cut what is ringing right away
         lane->setSilencedBySolo (anySoloed && ! lane->isSoloed());
     }
 }

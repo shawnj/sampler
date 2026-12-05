@@ -359,6 +359,12 @@ void SamplerEngine::release (int track)
         pendingReleases.fetch_or (1u << (unsigned) track);
 }
 
+void SamplerEngine::setSilenced (int track, bool silenced)
+{
+    if (track >= 0 && track < sampler::kNumTracks)
+        tracks[(size_t) track].silenced.store (silenced);
+}
+
 void SamplerEngine::stopAll()
 {
     pendingStopAll.store (1);
@@ -446,8 +452,11 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
             t.filter.reset();
         }
 
-        if (stopEverything)
+        // Muted or left out by solo just now: fade out what is still ringing.
+        const bool silencedNow = t.silenced.load();
+        if (stopEverything || (silencedNow && ! t.wasSilenced))
             t.voice.stop();
+        t.wasSilenced = silencedNow;
 
         if ((triggers & bit) != 0)
         {

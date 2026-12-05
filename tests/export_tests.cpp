@@ -407,6 +407,38 @@ static void testStretchToBpm()
     CHECK (std::abs (soundEnd (b) - 24000) < 600);
 }
 
+static void testSilencingCutsRingingSound()
+{
+    // Muting or soloing another lane cuts a sound that is already playing
+    // straight away, rather than letting it ring to its end.
+    SamplerEngine engine;
+    engine.setSample (0, makeSample (48000)); // one second
+    engine.prepare (rate);
+    engine.trigger (0, 1.0f);
+
+    juce::AudioBuffer<float> out (2, 2048);
+    auto renderBlock = [&] (int start)
+    {
+        float* ptrs[] { out.getWritePointer (0, start), out.getWritePointer (1, start) };
+        engine.render (ptrs, 2, 512);
+    };
+
+    out.clear();
+    renderBlock (0);
+    CHECK (! silent (out, 0, 512));
+
+    engine.setSilenced (0, true);
+    renderBlock (512);
+    CHECK (silent (out, 512 + 200, 1024)); // faded out within a few ms
+    renderBlock (1024);
+    CHECK (silent (out, 1024, 1536));
+
+    // While silenced, a new hit (e.g. a MIDI pad) still plays.
+    engine.trigger (0, 1.0f);
+    renderBlock (1536);
+    CHECK (! silent (out, 1536, 2048));
+}
+
 static void testLiveStretchWorker()
 {
     // The app's engine stretches on its worker thread and plays the original
@@ -458,6 +490,7 @@ int main()
     testWritesFiles();
     testStretchToBpm();
     testLiveStretchWorker();
+    testSilencingCutsRingingSound();
 
     if (failures == 0)
         std::printf ("All export tests passed\n");
