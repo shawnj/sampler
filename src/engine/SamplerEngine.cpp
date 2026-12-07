@@ -344,6 +344,28 @@ void SamplerEngine::setFilter (int track, sampler::FilterType type, float cutoff
     t.filterResonance = sampler::clampResonance (resonance);
 }
 
+sampler::EnvelopeSettings SamplerEngine::getEnvelope (int track) const
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return {};
+
+    const auto& t = tracks[(size_t) track];
+    return { t.attackMs.load(), t.decayMs.load(), t.sustain.load(), t.releaseMs.load() };
+}
+
+void SamplerEngine::setEnvelope (int track, sampler::EnvelopeSettings envelope)
+{
+    if (track < 0 || track >= sampler::kNumTracks)
+        return;
+
+    envelope = sampler::clampEnvelope (envelope);
+    auto& t = tracks[(size_t) track];
+    t.attackMs = envelope.attackMs;
+    t.decayMs = envelope.decayMs;
+    t.sustain = envelope.sustain;
+    t.releaseMs = envelope.releaseMs;
+}
+
 void SamplerEngine::trigger (int track, float velocity)
 {
     if (track < 0 || track >= sampler::kNumTracks)
@@ -441,6 +463,7 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         const double increment = sample->sampleRate / rate
                                * sampler::pitchRatio (t.pitchSemitones.load(), t.pitchCents.load());
         t.voice.setIncrement (increment);
+        t.voice.setEnvelope ({ t.attackMs.load(), t.decayMs.load(), t.sustain.load(), t.releaseMs.load() }, rate);
 
         t.mix.setTarget (sampler::trackGains (t.volumeDb.load(), t.pan.load()));
         t.filter.setParameters ((sampler::FilterType) t.filterType.load(), t.filterCutoff.load(), t.filterResonance.load());
@@ -466,7 +489,7 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
         }
         else if ((releases & bit) != 0 && region.loop)
         {
-            t.voice.stop();
+            t.voice.release(); // envelope release, or the short fade without one
         }
 
         // Render in segments, retriggering at each sequencer step for this track.

@@ -1,5 +1,6 @@
 // Minimal self-contained tests for the engine core (no test framework needed).
 
+#include "Envelope.h"
 #include "MidiMap.h"
 #include "PatternBars.h"
 #include "PatternLength.h"
@@ -806,6 +807,156 @@ static void testMuteAndSolo()
     CHECK (! isTrackAudible (true, true, true));
 }
 
+// Constant 1.0 source, so the output is the gain applied.
+struct OnesSource
+{
+    explicit OnesSource (int length) : data ((size_t) length, 1.0f) { channels[0] = data.data(); }
+    std::vector<float> data;
+    const float* channels[1] {};
+};
+
+static std::vector<float> renderOnes (Voice& v, const OnesSource& src, int frames, const Region& r)
+{
+    std::vector<float> l ((size_t) frames, 0.0f), rgt ((size_t) frames, 0.0f);
+    float* out[2] { l.data(), rgt.data() };
+    v.render (src.channels, 1, (int64_t) src.data.size(), out, 2, frames, r);
+    return l;
+}
+
+static void testEnvelopeClamps()
+{
+    const auto e = clampEnvelope ({ -5.0f, 99999.0f, 2.0f, NAN });
+    CHECK (near (e.attackMs, 0.0));
+    CHECK (near (e.decayMs, kMaxEnvelopeMs));
+    CHECK (near (e.sustain, 1.0));
+    CHECK (near (e.releaseMs, kDefaultReleaseMs));
+}
+
+static void testEnvelopeDefaultsAreFlat()
+{
+    // No attack, full sustain: exactly 1.0 from the first frame.
+    Envelope env;
+    env.setParameters ({}, 48000.0);
+    env.noteOn();
+    for (int i = 0; i < 1000; ++i)
+        CHECK (near (env.next(), 1.0));
+    CHECK (! env.isFinished());
+}
+
+static void testEnvelopeStages()
+{
+    // At 1 kHz, 1 ms = 1 frame.
+    Envelope env;
+    env.setParameters ({ 10.0f, 10.0f, 0.5f, 20.0f }, 1000.0);
+    env.noteOn();
+
+    std::vector<float> out;
+    for (int i = 0; i < 40; ++i)
+        out.push_back (env.next());
+
+    CHECK (near (out[0], 0.0, 1e-5));
+    CHECK (near (out[5], 0.5, 1e-5));  // halfway up
+    CHECK (near (out[10], 1.0, 1e-5)); // peak
+    CHECK (near (out[15], 0.75, 1e-5)); // halfway down to sustain
+    CHECK (near (out[20], 0.5, 1e-5));
+    CHECK (near (out[39], 0.5, 1e-5)); // holds
+    for (size_t i = 1; i <= 10; ++i)
+        CHECK (out[i] >= out[i - 1]);
+
+    // Release from 0.5 to 0 over 20 frames.
+    env.noteOff();
+    CHECK (env.isReleasing());
+    CHECK (near (env.next(), 0.5, 1e-5));
+    for (int i = 0; i < 9; ++i)
+        env.next();
+    CHECK (near (env.next(), 0.25, 1e-4));
+    for (int i = 0; i < 12 && ! env.isFinished(); ++i)
+        env.next();
+    CHECK (env.isFinished());
+
+    // Release during the attack starts from where the level is, not from 1.
+    env.noteOn();
+    for (int i = 0; i < 5; ++i)
+        env.next();
+    env.noteOff();
+    CHECK (env.next() <= 0.5f + 1e-5f);
+}
+
+static void testEnvelopeSustainGlides()
+{
+    Envelope env;
+    env.setParameters ({}, 48000.0);
+    env.noteOn();
+    env.next();
+    env.setParameters ({ 0.0f, 0.0f, 0.0f, 0.0f }, 48000.0);
+    // Sustain moved to 0: glides there in ~5 ms instead of jumping.
+    float previous = env.next();
+    CHECK (previous > 0.9f);
+    for (int i = 0; i < 400; ++i)
+    {
+        const float v = env.next();
+        CHECK (previous - v < 0.01f);
+        previous = v;
+    }
+    CHECK (near (previous, 0.0, 1e-5));
+}
+
+static void testVoiceEnvelopeAttack()
+{
+    OnesSource src (1000);
+    Region r { 0.0, 1000.0, 0.0, 1000.0, false };
+    Voice v;
+    v.setEnvelope ({ 100.0f, 0.0f, 1.0f, 0.0f }, 1000.0);
+    v.trigger (r, 1.0, 1.0f);
+    const auto out = renderOnes (v, src, 200, r);
+    CHECK (near (out[0], 0.0, 1e-5));
+    CHECK (near (out[50], 0.5, 1e-4));
+    CHECK (near (out[150], 1.0, 1e-5));
+}
+
+static void testVoiceOneShotReleaseFadesIntoEnd()
+{
+    // One-shot of 1000 frames with a 100 ms (100 frame) release: the last 100
+    // frames fade to silence, finishing at End.
+    OnesSource src (2000);
+    Region r { 0.0, 1000.0, 0.0, 1000.0, false };
+    Voice v;
+    v.setEnvelope ({ 0.0f, 0.0f, 1.0f, 100.0f }, 1000.0);
+    v.trigger (r, 1.0, 1.0f);
+    const auto out = renderOnes (v, src, 1100, r);
+    CHECK (near (out[0], 1.0));
+    CHECK (near (out[899], 1.0));
+    CHECK (near (out[950], 0.5, 1e-3));
+    CHECK (out[999] < 0.02f);
+    CHECK (near (out[1000], 0.0));
+    CHECK (! v.isActive());
+}
+
+static void testVoiceLoopReleaseOnNoteOff()
+{
+    OnesSource src (1000);
+    Region r { 0.0, 1000.0, 0.0, 100.0, true };
+    Voice v;
+    v.setEnvelope ({ 0.0f, 0.0f, 1.0f, 200.0f }, 1000.0);
+    v.trigger (r, 1.0, 1.0f);
+    CHECK (near (renderOnes (v, src, 500, r)[499], 1.0)); // loops at full level
+
+    v.release();
+    const auto tail = renderOnes (v, src, 300, r);
+    CHECK (near (tail[0], 1.0, 1e-5));
+    CHECK (near (tail[100], 0.5, 1e-3));
+    CHECK (near (tail[250], 0.0));
+    CHECK (! v.isActive());
+
+    // With no release set, note-off is the old short fade.
+    v.setEnvelope ({}, 1000.0);
+    v.trigger (r, 1.0, 1.0f);
+    renderOnes (v, src, 10, r);
+    v.release();
+    renderOnes (v, src, Voice::kFadeFrames + 4, r);
+    CHECK (! v.isActive());
+}
+
 int main()
 {
     testStepLengths();
@@ -836,6 +987,13 @@ int main()
     testStretchMath();
     testStretchGuess();
     testTimeStretchKeepsPitch();
+    testEnvelopeClamps();
+    testEnvelopeDefaultsAreFlat();
+    testEnvelopeStages();
+    testEnvelopeSustainGlides();
+    testVoiceEnvelopeAttack();
+    testVoiceOneShotReleaseFadesIntoEnd();
+    testVoiceLoopReleaseOnNoteOff();
 
     if (failures == 0)
         std::printf ("All core tests passed\n");

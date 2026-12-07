@@ -14,7 +14,8 @@
 // set the region that repeats; the shaded area is the loop. Drag a marker to
 // move it. A white line shows the play position. Under the toolbar sit the
 // track's sound controls: pitch (semitones + fine cents), the filter
-// (type, cutoff, resonance) and Stretch to BPM (on/off and how many beats the
+// (type, cutoff, resonance), the amplitude envelope (attack, decay, sustain,
+// release) and Stretch to BPM (on/off and how many beats the
 // sample lasts).
 class LoopEditor final : public juce::Component
 {
@@ -52,6 +53,7 @@ private:
     void refreshSoundControls();
     void pitchChanged();
     void filterChanged();
+    void envelopeChanged();
     void stretchChanged (bool guessBeats);
     void updateStretchInfo();
     void updateKnobCaptions (const juce::Component* leaving = nullptr);
@@ -81,13 +83,18 @@ private:
     Knob centsKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     Knob cutoffKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     Knob resonanceKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob attackKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob decayKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob sustainKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+    Knob releaseKnob { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
     juce::ComboBox filterTypeBox;
     juce::ToggleButton stretchToggle { "Stretch to BPM" };
     juce::ComboBox beatsBox;
     juce::Label stretchInfo;
     juce::Label semitoneLabel { {}, "Pitch" }, centsLabel { {}, "Fine" }, filterLabel { {}, "Filter" },
         cutoffLabel { {}, "Cutoff" }, resonanceLabel { {}, "Res" }, stretchLabel { {}, "Tempo" },
-        beatsLabel { {}, "Sample length" };
+        beatsLabel { {}, "Sample length" }, attackLabel { {}, "Attack" }, decayLabel { {}, "Decay" },
+        sustainLabel { {}, "Sustain" }, releaseLabel { {}, "Release" };
 
     juce::Rectangle<int> waveformArea;
 

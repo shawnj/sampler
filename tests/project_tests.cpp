@@ -49,6 +49,7 @@ static void testRoundTrip()
     state.tracks[3].filterType = sampler::FilterType::highPass;
     state.tracks[2].stretchOn = true;
     state.tracks[2].stretchBeats = 8.0;
+    state.tracks[2].envelope = { 12.0f, 340.0f, 0.25f, 1500.0f };
     state.tracks[0].name = "Kick";
     state.tracks[2].name = "  Break\nloop  "; // cleaned on save: one line, trimmed
 
@@ -119,6 +120,15 @@ static void testRoundTrip()
     CHECK (t2.stretchOn);
     CHECK (juce::approximatelyEqual (t2.stretchBeats, 8.0));
 
+    // Envelope.
+    CHECK (juce::approximatelyEqual (t0.envelope.attackMs, sampler::kDefaultAttackMs));
+    CHECK (juce::approximatelyEqual (t0.envelope.sustain, sampler::kDefaultSustain));
+    CHECK (juce::approximatelyEqual (t0.envelope.releaseMs, sampler::kDefaultReleaseMs));
+    CHECK (std::abs (t2.envelope.attackMs - 12.0f) < 1e-3f);
+    CHECK (std::abs (t2.envelope.decayMs - 340.0f) < 1e-3f);
+    CHECK (std::abs (t2.envelope.sustain - 0.25f) < 1e-4f);
+    CHECK (std::abs (t2.envelope.releaseMs - 1500.0f) < 1e-3f);
+
     // Saving again over itself does not duplicate samples already inside.
     CHECK (project::save (back, folder).isEmpty());
     CHECK (folder.getChildFile ("samples").getNumberOfChildFiles (juce::File::findFiles) == 2);
@@ -186,6 +196,7 @@ static void testErrors()
     state.tracks[0].filterCutoff = 300.0f;
     state.tracks[0].stretchOn = true;
     state.tracks[0].stretchBeats = 2.0;
+    state.tracks[0].envelope = { 100.0f, 100.0f, 0.1f, 100.0f };
     CHECK (project::load (old, state).isEmpty());
     CHECK (! state.tracks[0].stretchOn); // ...and Stretch to BPM off
     CHECK (juce::approximatelyEqual (state.tracks[0].stretchBeats, 4.0));
@@ -194,6 +205,9 @@ static void testErrors()
     CHECK (state.tracks[0].filterType == sampler::FilterType::off);
     CHECK (juce::approximatelyEqual (state.tracks[0].filterCutoff, sampler::kDefaultCutoffHz));
     CHECK (juce::approximatelyEqual (state.tracks[0].filterResonance, sampler::kDefaultResonance));
+    CHECK (juce::approximatelyEqual (state.tracks[0].envelope.attackMs, 0.0f)); // ...and the envelope flat
+    CHECK (juce::approximatelyEqual (state.tracks[0].envelope.sustain, 1.0f));
+    CHECK (juce::approximatelyEqual (state.tracks[0].envelope.releaseMs, 0.0f));
 
     // Out-of-range volume and pan are clamped.
     odd.getChildFile ("project.json").replaceWithText (R"({"version":1,"tracks":[{"volumeDb":40,"pan":-3}]})");

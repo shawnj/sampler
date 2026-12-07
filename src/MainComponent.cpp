@@ -428,6 +428,7 @@ void MainComponent::resetTracks()
         engine.clearTrack (i);
         engine.setPitch (i, 0.0f, 0.0f);
         engine.setFilter (i, sampler::FilterType::off, sampler::kDefaultCutoffHz, sampler::kDefaultResonance);
+        engine.setEnvelope (i, {});
         trackFiles[(size_t) i] = juce::File();
         lanes[(size_t) i]->setSampleName ({});
         lanes[(size_t) i]->setState (sampler::NoteValue::sixteenth, 16, 0, false);
@@ -501,6 +502,7 @@ ProjectState MainComponent::captureProject() const
         t.filterResonance = engine.getFilterResonance (i);
         t.stretchOn = engine.isStretchOn (i);
         t.stretchBeats = engine.getStretchBeats (i);
+        t.envelope = engine.getEnvelope (i);
         t.name = lane.getTrackName();
     }
 
@@ -522,6 +524,7 @@ juce::String MainComponent::applyProject (const juce::File& folder)
         lanes[(size_t) i]->setState (t.noteValue, t.numSteps, t.stepMask, t.muted, t.volumeDb, t.pan, t.soloed);
         engine.setPitch (i, t.pitchSemitones, t.pitchCents);
         engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
+        engine.setEnvelope (i, t.envelope);
         lanes[(size_t) i]->setTrackName (t.name);
         trackNameChanged (i, t.name);
 
@@ -817,6 +820,7 @@ exporter::Pattern MainComponent::capturePattern() const
         t.filterResonance = engine.getFilterResonance (i);
         t.stretchOn = engine.isStretchOn (i);
         t.stretchBeats = engine.getStretchBeats (i);
+        t.envelope = engine.getEnvelope (i);
         t.noteValue = lane.getNoteValue();
         t.numSteps = lane.getNumSteps();
         t.stepMask = lane.getStepMask();

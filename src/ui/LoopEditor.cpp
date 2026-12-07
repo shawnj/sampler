@@ -106,6 +106,30 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     setUpKnob (resonanceKnob, sampler::kDefaultResonance, "Filter resonance (double-click for none)");
     resonanceKnob.onValueChange = [this] { filterChanged(); updateKnobCaptions(); };
 
+    // --- Amplitude envelope (ADSR) ---
+    // Times on a skewed scale, so the short times drums need get most of the travel.
+    auto timeText = [] (double ms)
+    {
+        return ms < 1000.0 ? juce::String (juce::roundToInt (ms)) + " ms" : juce::String (ms / 1000.0, 2) + " s";
+    };
+    for (auto* knob : { &attackKnob, &decayKnob, &releaseKnob })
+    {
+        knob->setRange (0.0, sampler::kMaxEnvelopeMs, 1.0);
+        knob->setSkewFactorFromMidPoint (300.0);
+        knob->textFromValueFunction = timeText;
+        knob->onValueChange = [this] { envelopeChanged(); updateKnobCaptions(); };
+    }
+    setUpKnob (attackKnob, sampler::kDefaultAttackMs, "Attack: how long the sound takes to fade in, 0 to 5 s (double-click for 0)");
+    setUpKnob (decayKnob, sampler::kDefaultDecayMs, "Decay: how long it takes to fall from full level to the Sustain level, 0 to 5 s (double-click for 0)");
+    setUpKnob (releaseKnob, sampler::kDefaultReleaseMs,
+               "Release: fade-out time, 0 to 5 s (double-click for 0). In Loop mode it starts on note-off; "
+               "in one-shot mode it fades out the end of the sample, finishing at End.");
+
+    sustainKnob.setRange (0.0, 1.0, 0.01);
+    sustainKnob.textFromValueFunction = [] (double s) { return juce::String (juce::roundToInt (s * 100.0)) + "%"; };
+    setUpKnob (sustainKnob, sampler::kDefaultSustain, "Sustain: the level held after Decay, 0 to 100% (double-click for 100%)");
+    sustainKnob.onValueChange = [this] { envelopeChanged(); updateKnobCaptions(); };
+
     filterTypeBox.addItem ("Off", 1 + (int) sampler::FilterType::off);
     filterTypeBox.addItem ("Low-pass", 1 + (int) sampler::FilterType::lowPass);
     filterTypeBox.addItem ("High-pass", 1 + (int) sampler::FilterType::highPass);
@@ -132,7 +156,8 @@ LoopEditor::LoopEditor (SamplerEngine& e) : engine (e)
     stretchInfo.setMinimumHorizontalScale (0.8f);
     addAndMakeVisible (stretchInfo);
 
-    for (auto* label : { &semitoneLabel, &centsLabel, &filterLabel, &cutoffLabel, &resonanceLabel, &stretchLabel, &beatsLabel })
+    for (auto* label : { &semitoneLabel, &centsLabel, &filterLabel, &cutoffLabel, &resonanceLabel, &stretchLabel, &beatsLabel,
+                          &attackLabel, &decayLabel, &sustainLabel, &releaseLabel })
     {
         label->setFont (juce::FontOptions (10.0f));
         label->setJustificationType (juce::Justification::centred);
@@ -152,6 +177,12 @@ void LoopEditor::refreshSoundControls()
     filterTypeBox.setSelectedId (1 + (int) engine.getFilterType (trackIndex), juce::dontSendNotification);
     cutoffKnob.setValue (engine.getFilterCutoff (trackIndex), juce::dontSendNotification);
     resonanceKnob.setValue (engine.getFilterResonance (trackIndex), juce::dontSendNotification);
+
+    const auto envelope = engine.getEnvelope (trackIndex);
+    attackKnob.setValue (envelope.attackMs, juce::dontSendNotification);
+    decayKnob.setValue (envelope.decayMs, juce::dontSendNotification);
+    sustainKnob.setValue (envelope.sustain, juce::dontSendNotification);
+    releaseKnob.setValue (envelope.releaseMs, juce::dontSendNotification);
 
     const bool filterOn = engine.getFilterType (trackIndex) != sampler::FilterType::off;
     cutoffKnob.setEnabled (filterOn);
@@ -224,6 +255,10 @@ void LoopEditor::updateKnobCaptions (const juce::Component* leaving)
     caption (centsKnob, centsLabel, "Fine");
     caption (cutoffKnob, cutoffLabel, "Cutoff");
     caption (resonanceKnob, resonanceLabel, "Res");
+    caption (attackKnob, attackLabel, "Attack");
+    caption (decayKnob, decayLabel, "Decay");
+    caption (sustainKnob, sustainLabel, "Sustain");
+    caption (releaseKnob, releaseLabel, "Release");
 }
 
 void LoopEditor::mouseEnter (const juce::MouseEvent&) { updateKnobCaptions(); }
@@ -239,6 +274,12 @@ void LoopEditor::filterChanged()
     const auto type = sampler::toFilterType (filterTypeBox.getSelectedId() - 1);
     engine.setFilter (trackIndex, type, (float) cutoffKnob.getValue(), (float) resonanceKnob.getValue());
     refreshSoundControls();
+}
+
+void LoopEditor::envelopeChanged()
+{
+    engine.setEnvelope (trackIndex, { (float) attackKnob.getValue(), (float) decayKnob.getValue(),
+                                      (float) sustainKnob.getValue(), (float) releaseKnob.getValue() });
 }
 
 void LoopEditor::setTrackIndex (int index)
@@ -476,6 +517,11 @@ void LoopEditor::resized()
     controls.removeFromLeft (6);
     layoutKnob (cutoffKnob, cutoffLabel);
     layoutKnob (resonanceKnob, resonanceLabel);
+    controls.removeFromLeft (20);
+    layoutKnob (attackKnob, attackLabel);
+    layoutKnob (decayKnob, decayLabel);
+    layoutKnob (sustainKnob, sustainLabel);
+    layoutKnob (releaseKnob, releaseLabel);
     controls.removeFromLeft (20);
     {
         auto column = controls.removeFromLeft (130);
