@@ -7,12 +7,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Read-only by default. Only the release job below asks for more.
+permissions:
+  contents: read
+
 jobs:
   macos:
     name: macOS (Apple silicon)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Cache JUCE download
         uses: actions/cache@v4
