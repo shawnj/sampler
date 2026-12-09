@@ -479,6 +479,34 @@ static void testLiveStretchWorker()
     CHECK (! engine.isStretchOn (0));
 }
 
+static void testEnvelopeApplies()
+{
+    // One hit of a 12000-frame sample with a 50 ms attack, 50 ms decay to 50%,
+    // and a 25 ms release that fades into the sample's end (one-shot).
+    exporter::Pattern p;
+    p.tracks[0] = makeTrack (makeSample (12000), 0b1u, 4);
+    p.tracks[0].pan = 0.0f;
+    p.tracks[0].envelope = { 50.0f, 50.0f, 0.5f, 25.0f };
+    const int len = 4 * sixteenth;
+
+    const auto b = exporter::renderToBuffer (p, rate, len);
+    CHECK (near (b.getSample (0, 0), 0.0));
+    CHECK (near (b.getSample (0, 1200), 0.5, 1e-3));  // halfway up the attack
+    CHECK (near (b.getSample (0, 2400), 1.0, 1e-3));  // peak
+    CHECK (near (b.getSample (0, 3600), 0.75, 1e-3)); // halfway down the decay
+    CHECK (near (b.getSample (0, 6000), 0.5, 1e-3));  // sustain
+    CHECK (near (b.getSample (0, 12000 - 600), 0.25, 1e-2)); // halfway through the end fade
+    CHECK (silent (b, 12000, len));
+
+    // A loop releases over the release time when the export rings out.
+    p.tracks[0].region.loop = true;
+    p.tracks[0].envelope = { 0.0f, 0.0f, 1.0f, 500.0f };
+    const auto looped = exporter::renderToBuffer (p, rate, len, true);
+    CHECK (looped.getNumSamples() >= len + 24000 - 64);
+    CHECK (looped.getNumSamples() < len + 24000 + 2000);
+    CHECK (near (looped.getSample (0, len + 12000), 0.5, 2e-3));
+}
+
 int main()
 {
     testHitsLandOnTheGrid();
@@ -491,6 +519,7 @@ int main()
     testStretchToBpm();
     testLiveStretchWorker();
     testSilencingCutsRingingSound();
+    testEnvelopeApplies();
 
     if (failures == 0)
         std::printf ("All export tests passed\n");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Envelope.h"
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Sequencer.h"
@@ -96,6 +97,13 @@ public:
     float getFilterResonance (int track) const { return tracks[(size_t) track].filterResonance.load(); }
     void setFilter (int track, sampler::FilterType type, float cutoffHz, float resonance);
 
+    // Amplitude envelope (attack, decay, sustain, release). Applies to the
+    // next block, including to a sound already playing. Release runs on
+    // note-off in Loop mode; in one-shot mode it fades out the end of the
+    // sample instead (see sampler::Voice::render).
+    sampler::EnvelopeSettings getEnvelope (int track) const;
+    void setEnvelope (int track, sampler::EnvelopeSettings envelope);
+
     // Stretch to BPM: when on, the track's span (the loop in loop mode, else
     // Start to End) is time-stretched, pitch kept, to last `beats` at the
     // tempo. Loading a sample turns it off.
@@ -158,6 +166,8 @@ private:
         std::atomic<float> pitchSemitones { 0.0f }, pitchCents { 0.0f };
         std::atomic<int> filterType { (int) sampler::FilterType::off };
         std::atomic<float> filterCutoff { sampler::kDefaultCutoffHz }, filterResonance { sampler::kDefaultResonance };
+        std::atomic<float> attackMs { sampler::kDefaultAttackMs }, decayMs { sampler::kDefaultDecayMs },
+            sustain { sampler::kDefaultSustain }, releaseMs { sampler::kDefaultReleaseMs };
         std::atomic<bool> stretchOn { false };
         std::atomic<double> stretchBeats { 4.0 };
         std::atomic<bool> silenced { false };

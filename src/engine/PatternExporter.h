@@ -15,7 +15,7 @@
 // Export renders with its own SamplerEngine and Sequencer, fed from a snapshot
 // of the live state, so it runs on a worker thread while the app keeps
 // playing, and it sounds exactly like playback: same voices, volume, pan,
-// pitch, filter, Stretch to BPM, mute and solo.
+// pitch, filter, envelope, Stretch to BPM, mute and solo.
 namespace exporter
 {
 // One track as it is when Export is pressed.
@@ -32,6 +32,7 @@ struct Track
     float filterResonance = sampler::kDefaultResonance;
     bool stretchOn = false;    // Stretch to BPM
     double stretchBeats = 4.0;
+    sampler::EnvelopeSettings envelope;
     sampler::NoteValue noteValue = sampler::NoteValue::sixteenth;
     int numSteps = 16;
     uint32_t stepMask = 0;

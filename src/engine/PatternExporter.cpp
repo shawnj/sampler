@@ -108,6 +108,7 @@ bool render (const Pattern& pattern, double sampleRate, int64_t lengthFrames, bo
         engine.setPan (i, t.pan);
         engine.setPitch (i, t.pitchSemitones, t.pitchCents);
         engine.setFilter (i, t.filterType, t.filterCutoff, t.filterResonance);
+        engine.setEnvelope (i, t.envelope);
         if (t.sample != nullptr)
             engine.setStretch (i, t.stretchOn, t.stretchBeats);
 
@@ -155,8 +156,9 @@ bool render (const Pattern& pattern, double sampleRate, int64_t lengthFrames, bo
 
     if (ringOut)
     {
-        // No new steps; loops stop (with their usual short fade) and one-shots
-        // play to their end, up to the ring-out limit.
+        // No new steps; loops get a note-off (their envelope release, or the
+        // usual short fade) and one-shots play to their end, up to the
+        // ring-out limit.
         sequencer.setPlaying (false);
         for (int i = 0; i < sampler::kNumTracks; ++i)
             engine.release (i);

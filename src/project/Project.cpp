@@ -147,6 +147,10 @@ juce::String save (const ProjectState& state, const juce::File& folder)
         o->setProperty ("filterResonance", t.filterResonance);
         o->setProperty ("stretchToBpm", t.stretchOn);
         o->setProperty ("stretchBeats", t.stretchBeats);
+        o->setProperty ("attackMs", t.envelope.attackMs);
+        o->setProperty ("decayMs", t.envelope.decayMs);
+        o->setProperty ("sustain", t.envelope.sustain);
+        o->setProperty ("releaseMs", t.envelope.releaseMs);
         if (const auto name = cleanTrackName (t.name); name.isNotEmpty())
             o->setProperty ("name", name);
         tracks.add (juce::var (o));
@@ -205,6 +209,10 @@ juce::String load (const juce::File& folder, ProjectState& state)
             t.stretchOn = v.getProperty ("stretchToBpm", false);
             t.stretchBeats = sampler::clampStretchBeats ((double) v.getProperty ("stretchBeats", 4.0));
             t.name = cleanTrackName (v.getProperty ("name", {}).toString());
+            t.envelope = sampler::clampEnvelope ({ (float) v.getProperty ("attackMs", sampler::kDefaultAttackMs),
+                                                   (float) v.getProperty ("decayMs", sampler::kDefaultDecayMs),
+                                                   (float) v.getProperty ("sustain", sampler::kDefaultSustain),
+                                                   (float) v.getProperty ("releaseMs", sampler::kDefaultReleaseMs) });
         }
     }
 

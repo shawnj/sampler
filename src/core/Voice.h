@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Envelope.h"
 #include "Mixer.h"
 #include "TrackFx.h"
 
@@ -54,6 +55,26 @@ public:
         level = gain;
         fadeRemaining = -1;
         active = true;
+        envelope.noteOn();
+    }
+
+    // The track's ADSR, in output frames. May change while the voice plays.
+    void setEnvelope (const EnvelopeSettings& settings, double outputSampleRate) noexcept
+    {
+        envelope.setParameters (settings, outputSampleRate);
+    }
+
+    // Note-off: starts the envelope's release (the engine sends it only to
+    // looping tracks; one-shots play to their end). With no release time set it
+    // stops with the same short fade as stop(), so it never clicks.
+    void release() noexcept
+    {
+        if (! active || fadeRemaining >= 0)
+            return;
+        if (envelope.getReleaseFrames() < static_cast<double> (kFadeFrames))
+            stop();
+        else
+            envelope.noteOff();
     }
 
     // Stop with a short fade so it does not click.
@@ -85,6 +106,10 @@ public:
     // call so marker edits take effect while the voice plays. If filter is
     // given, each frame goes through it before the mix. If mix is given, it
     // supplies the track's left/right gain for each frame played.
+    //
+    // The envelope shapes every frame. A one-shot ignores note-off,, so in one-shot mode the release instead
+    // fades out the end of the sample: the last `release` of it, up to End,
+    // fades to silence. Loops release on note-off.
     void render (const float* const* source, int sourceChannels, int64_t sourceLength,
                  float* const* out, int numOut, int numFrames, const Region& region,
                  GainRamp* mix = nullptr, TrackFilter* filter = nullptr) noexcept
@@ -111,7 +136,22 @@ public:
                 return;
             }
 
-            float gain = level;
+            float gain = level * envelope.next();
+            if (envelope.isFinished())
+            {
+                active = false;
+                return;
+            }
+
+            // One-shot: fade into End over the release time.
+            if (! looping)
+            {
+                const double releaseFrames = envelope.getReleaseFrames();
+                const double framesLeft = (hardEnd - position) / step;
+                if (releaseFrames >= 1.0 && framesLeft < releaseFrames)
+                    gain *= static_cast<float> (framesLeft / releaseFrames);
+            }
+
             if (fadeRemaining >= 0)
             {
                 if (fadeRemaining == 0)
@@ -162,6 +202,7 @@ private:
     float level = 1.0f;
     int fadeRemaining = -1;
     bool active = false;
+    Envelope envelope;
 };
 
 } // namespace sampler

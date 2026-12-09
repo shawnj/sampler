@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Envelope.h"
 #include "MidiMap.h"
 #include "Mixer.h"
 #include "Timing.h"
@@ -34,6 +35,7 @@ struct TrackState
     double stretchBeats = 4.0;
     juce::String name;                          // empty = default "Track N"
     bool soloed = false;                        // missing in older projects: off
+    sampler::EnvelopeSettings envelope;         // missing in older projects: no attack, full sustain
 };
 
 struct ProjectState
