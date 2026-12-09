@@ -2,6 +2,8 @@
 
 A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 and [JUCE](https://juce.com).
 
+![Sampler with a six-track drum pattern loaded and the kick's waveform open in the loop editor](docs/screenshot.png)
+
 ## Features
 
 - 6 sample tracks, loaded from WAV or AIFF files or recorded from an audio input
