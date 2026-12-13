@@ -51,7 +51,9 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 
 ## Install a build
 
-Every push to `main` and every pull request builds a DMG. To download it, open the run under **Actions** and download the **Sampler-macOS** artifact. GitHub delivers it as a zip file; unzip it to get the DMG. Pushing a version tag (for example `git tag v0.1.0 && git push --tags`) also attaches the DMG to a GitHub Release.
+Every merged pull request publishes a new GitHub Release with the DMG attached, so the easiest way to get the latest build is the **Releases** page of this repository: open the newest release and download `Sampler-<version>.dmg`.
+
+Pull requests that are still open also build a DMG. To get one, open the run under **Actions** and download the **Sampler-macOS** artifact. GitHub delivers it as a zip file; unzip it to get the DMG.
 
 The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. After you drag it to Applications, use either of these to open it:
 
@@ -59,6 +61,17 @@ The app is not signed with an Apple Developer ID, so macOS blocks it the first t
 - Or try to open the app once, then go to **System Settings > Privacy & Security** and click **Open Anyway** next to the message about Sampler.
 
 On macOS 15 and later, right-clicking the app and choosing **Open** no longer bypasses this check.
+
+### Releases and version numbers
+
+Each merge to `main` gets the next tag in the form `vMAJOR.MINOR.N`:
+
+- `MAJOR.MINOR` comes from `project(Sampler VERSION ...)` in `CMakeLists.txt` (currently `0.12`).
+- `N` counts up by one with every merge: `v0.12.0`, `v0.12.1`, `v0.12.2`, and so on.
+- To start a new series, change the version in `CMakeLists.txt` (for example to `0.13.0`). The next merge is then released as `v0.13.0`.
+- The app's own version (in Finder's Get Info) is set to the same number when CI builds it, so you never edit the version by hand for each pull request. Local builds show the version from `CMakeLists.txt`.
+
+The release notes list the pull requests merged since the previous release. You can still release by hand by pushing a tag (for example `git tag v1.0.0 && git push --tags`); that release uses your tag as is.
 
 ## Build from source
 
@@ -97,7 +110,7 @@ src/project/ Project save/load (.sampler folders)
 tests/       Unit tests for src/core, recorder round trips (WAV at 16/24/32-bit), export, and project save/load
 assets/icon/ App icon: icon.svg source, icon-1024.png (used by the build), Sampler.icns
 tools/       make_icon.py regenerates the icon PNG and .icns from icon.svg
-.github/     CI: build, test and package a DMG on macos-15
+.github/     CI: build, test and package a DMG on macos-15; release it on merge
 ```
 
 ## License
