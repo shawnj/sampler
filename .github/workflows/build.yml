@@ -15,10 +15,44 @@ jobs:
   macos:
     name: macOS (Apple silicon)
     runs-on: macos-15
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # Picks the version that goes into the app (About box, Info.plist) and,
+      # on main or a v* tag, the release tag. See "Releases" in README.md.
+      - name: Choose version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" == v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            # Major.minor come from project(... VERSION x.y.z) in CMakeLists.txt.
+            BASE=$(sed -nE 's/^project\(Sampler VERSION ([0-9]+)\.([0-9]+)\..*/\1.\2/p' CMakeLists.txt)
+            [[ -n "$BASE" ]] || { echo "No version in CMakeLists.txt"; exit 1; }
+            # Patch = one more than the highest existing vX.Y.N tag (0 if none).
+            LAST=$(gh api "repos/$REPO/git/matching-refs/tags/v$BASE." --jq '.[].ref' \
+                   | sed -nE "s#^refs/tags/v${BASE//./\\.}\.([0-9]+)\$#\1#p" | sort -n | tail -1)
+            TAG="v$BASE.$(( ${LAST:--1} + 1 ))"
+          else
+            # Pull requests and manual runs: no release, keep the CMakeLists.txt version.
+            echo "dmg=Sampler-dev-${GITHUB_SHA::7}.dmg" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          # macOS bundle versions must be plain numbers like 1.2.3.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "cmake=-DSAMPLER_VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Version $VERSION (tag $TAG)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "dmg=Sampler-$VERSION.dmg" >> "$GITHUB_OUTPUT"
 
       - name: Cache JUCE download
         uses: actions/cache@v4
@@ -27,7 +61,7 @@ jobs:
           key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ steps.version.outputs.cmake }}
 
       - name: Build
         run: cmake --build build --config Release -j 4
@@ -36,37 +70,58 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
       - name: Package DMG
-        id: package
+        env:
+          DMG: ${{ steps.version.outputs.dmg }}
         run: |
           APP=$(find build -name "Sampler.app" -type d -path "*Release*" | head -1)
           echo "Found $APP"
+          echo "App version: $(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString || true)"
           # No Apple Developer account: ad-hoc sign so it runs on Apple silicon.
           codesign --force --deep --sign - "$APP"
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="dev-${GITHUB_SHA::7}"; fi
           mkdir -p dmg
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Sampler" -srcfolder dmg -ov -format UDZO "Sampler-$VERSION.dmg"
-          echo "dmg=Sampler-$VERSION.dmg" >> "$GITHUB_OUTPUT"
+          hdiutil create -volname "Sampler" -srcfolder dmg -ov -format UDZO "$DMG"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Sampler-macOS
-          path: ${{ steps.package.outputs.dmg }}
+          path: ${{ steps.version.outputs.dmg }}
 
+  # Publishes a GitHub Release with the DMG attached:
+  #  - on every push to main (that is, every merged pull request), with the
+  #    automatically numbered tag chosen above, such as v0.12.3;
+  #  - when someone pushes a version tag (v*) by hand, using that tag.
   release:
     name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.macos.outputs.tag != ''
     needs: macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ needs.macos.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: Sampler-macOS
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: "*.dmg"
-          generate_release_notes: true
+
+      - name: Publish release
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+              gh release upload "$TAG" *.dmg --repo "$REPO" --clobber
+              exit 0
+            fi
+            # Two merges landed so close together that both picked $TAG.
+            # Re-run this workflow to build and release with the next number.
+            echo "::error::Release $TAG already exists. Re-run this workflow to release this commit."
+            exit 1
+          fi
+          gh release create "$TAG" *.dmg --repo "$REPO" \
+            --target "$GITHUB_SHA" --title "Sampler ${TAG#v}" --generate-notes
