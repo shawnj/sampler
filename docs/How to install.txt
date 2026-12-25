@@ -1,0 +1,35 @@
+Sampler: app and VST3 plugin for Apple silicon Macs (macOS 13 or later)
+
+Sampler is not signed with an Apple Developer ID, so macOS blocks it until you
+run one command in Terminal for each part you install.
+
+
+APP
+
+1. Drag Sampler.app onto Applications.
+2. In Terminal, run:
+
+   xattr -dr com.apple.quarantine /Applications/Sampler.app
+
+
+VST3 PLUGIN
+
+1. Quit your DAW.
+2. In Finder, press Cmd+Shift+G and go to:
+
+   ~/Library/Audio/Plug-Ins/VST3
+
+   If the folder does not exist, create it.
+3. Drag Sampler.vst3 into that folder. Replace the old one if you are updating.
+4. In Terminal, run:
+
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Sampler.vst3
+
+5. Open your DAW and rescan its plugins. In Ableton Live, turn on
+   "Use VST3 Plug-In System Folders" under Plug-Ins in Live's settings.
+
+The plugin runs only in DAWs that run natively on Apple silicon. If yours does
+not find it, select the DAW in Finder, press Cmd+I and turn off "Open using
+Rosetta".
+
+More help: https://github.com/shawnj/sampler

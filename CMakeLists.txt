@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target architectures")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
-project(Sampler VERSION 0.12.0 LANGUAGES C CXX)
+project(Sampler VERSION 0.13.0 LANGUAGES C CXX)
 
 # The version shown in the app. CI sets it to the release number (for example
 # 0.12.3) so the app matches its GitHub Release; local builds use the one above.
