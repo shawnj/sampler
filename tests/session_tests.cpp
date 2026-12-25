@@ -72,7 +72,7 @@ static float play (SamplerSession& session, int numFrames)
 static void testPlaysWithoutAWindow()
 {
     Scratch scratch;
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     session.engine.prepare (rate);
 
     CHECK (! session.hasContent());
@@ -93,7 +93,7 @@ static void testPlaysWithoutAWindow()
 static void testMuteAndSolo()
 {
     Scratch scratch;
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     session.engine.prepare (rate);
     CHECK (session.loadSample (0, scratch.makeWav ("kick.wav")).isEmpty());
     session.setPattern (0, sampler::NoteValue::sixteenth, 16, 0xffffu);
@@ -183,7 +183,7 @@ static void checkFilledIn (const SamplerSession& session)
 static void testSaveAndOpen()
 {
     Scratch scratch;
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     fillIn (session, scratch.makeWav ("snare.wav"));
     checkFilledIn (session);
 
@@ -192,7 +192,7 @@ static void testSaveAndOpen()
 
     ProjectState state;
     CHECK (project::load (folder, state).isEmpty());
-    SamplerSession opened (false);
+    SamplerSession opened ({ false });
     CHECK (opened.apply (state).isEmpty());
     checkFilledIn (opened);
 
@@ -210,7 +210,7 @@ static void testMissingSample()
     state.tracks[1].sample = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("not-there.wav");
     state.tracks[1].stepMask = 0xfu;
 
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     const auto problems = session.apply (state);
     CHECK (problems.size() == 1);
     CHECK (problems[0].startsWith ("Track 2: "));
@@ -221,7 +221,7 @@ static void testMissingSample()
 static void testReset()
 {
     Scratch scratch;
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     fillIn (session, scratch.makeWav ("snare.wav"));
     session.reset();
 
@@ -240,7 +240,7 @@ static void testReset()
 
 static void testNamesAndLimits()
 {
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     CHECK (session.getDisplayName (3) == "Track 4");
     session.setTrackName (3, "  Hat ");
     CHECK (session.getDisplayName (3) == "Hat");
@@ -256,7 +256,7 @@ static void testNamesAndLimits()
 static void testExportSnapshot()
 {
     Scratch scratch;
-    SamplerSession session (false);
+    SamplerSession session ({ false });
     fillIn (session, scratch.makeWav ("snare.wav"));
 
     const auto pattern = session.capturePattern();

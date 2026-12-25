@@ -70,13 +70,23 @@ SamplerEngine::~SamplerEngine()
 
 juce::String SamplerEngine::loadFile (int track, const juce::File& file)
 {
-    jassert (juce::MessageManager::existsAndIsCurrentThread());
+    return loadFrom (track, std::unique_ptr<juce::AudioFormatReader> (formatManager.createReaderFor (file)), file, nullptr);
+}
 
+juce::String SamplerEngine::loadFileData (int track, std::shared_ptr<const juce::MemoryBlock> data, const juce::File& file)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (
+        formatManager.createReaderFor (std::make_unique<juce::MemoryInputStream> (*data, false)));
+    return loadFrom (track, std::move (reader), file, std::move (data));
+}
+
+juce::String SamplerEngine::loadFrom (int track, std::unique_ptr<juce::AudioFormatReader> reader, const juce::File& file,
+                                      std::shared_ptr<const juce::MemoryBlock> fileData)
+{
     const auto ext = file.getFileExtension().toLowerCase();
     if (ext != ".wav" && ext != ".aif" && ext != ".aiff")
         return "Only WAV and AIFF files can be loaded.";
 
-    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
     if (reader == nullptr)
         return "Could not read " + file.getFileName() + ". It may be damaged or in an unsupported format.";
 
@@ -93,6 +103,7 @@ juce::String SamplerEngine::loadFile (int track, const juce::File& file)
     data->buffer.setSize (channels, length);
     data->sampleRate = reader->sampleRate > 0 ? reader->sampleRate : 44100.0;
     data->file = file;
+    data->fileData = std::move (fileData);
 
     if (! reader->read (&data->buffer, 0, length, 0, true, channels > 1))
         return "Could not read the audio in " + file.getFileName() + ".";

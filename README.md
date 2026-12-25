@@ -107,8 +107,9 @@ src/core/    Code with no JUCE dependency (timing, MIDI mapping, sequencer, mixe
 src/engine/  Audio engine, recorder and offline pattern exporter
 src/ui/      Transport bar, loop editor, lanes, Settings and Export windows
 src/project/ Project save/load (.sampler folders)
+src/plugin/  VST3 plugin: the processor, its automation parameters and its window
 src/session/ One sampler instance's state and playback, with no UI (the window shows and edits it)
-tests/       Unit tests for src/core, recorder round trips (WAV at 16/24/32-bit), export, project save/load, and sessions
+tests/       Unit tests for src/core, recorder round trips (WAV at 16/24/32-bit), export, project save/load, sessions, and the plugin's processor
 assets/icon/ App icon: icon.svg source, icon-1024.png (used by the build), Sampler.icns
 tools/       make_icon.py regenerates the icon PNG and .icns from icon.svg
 .github/     CI: build, test and package a DMG on macos-15; release it on merge

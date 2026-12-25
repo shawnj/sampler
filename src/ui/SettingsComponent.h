@@ -1,10 +1,10 @@
 #pragma once
 
 #include "AppSettings.h"
+#include "MidiMapEditor.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
-#include <array>
 #include <functional>
 
 // Contents of the Settings window: audio input/output device, input channels,
@@ -25,7 +25,6 @@ public:
     static constexpr int preferredHeight = 862;
 
 private:
-    void midiMapEdited();
     void chooseRecordingsFolder();
     void refreshRecordingsFolder();
 
@@ -44,11 +43,7 @@ private:
     juce::Label folderNote;
     std::unique_ptr<juce::FileChooser> folderChooser;
 
-    juce::Label midiHeader { {}, "MIDI note mapping" };
-    juce::Label channelLabel { {}, "Channel" };
-    juce::ComboBox channelBox;
-    std::array<juce::Label, sampler::kNumTracks> noteLabels;
-    std::array<juce::ComboBox, sampler::kNumTracks> noteBoxes;
+    MidiMapEditor midiMapEditor;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SettingsComponent)
 };

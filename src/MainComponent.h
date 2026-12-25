@@ -1,13 +1,9 @@
 #pragma once
 
 #include "AppSettings.h"
-#include "MidiMap.h"
 #include "engine/Recorder.h"
-#include "engine/PatternExporter.h"
 #include "session/SamplerSession.h"
-#include "ui/LaneRow.h"
-#include "ui/LoopEditor.h"
-#include "ui/TransportBar.h"
+#include "ui/SamplerView.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -15,14 +11,12 @@
 #include <atomic>
 #include <memory>
 
-// The main window's content: transport bar, track tabs, loop editor and the
-// six drum-player lanes. It shows and edits a SamplerSession, and owns the
-// audio device and MIDI input.
+// The app's window content: the sampler view, plus what only the app has. It
+// owns the audio device and MIDI input, records, and opens Settings.
 //
 // The audio callback advances the step sequencer, renders the sampler engine
 // with the steps at exact frames, and meters the input.
 class MainComponent final : public juce::Component,
-                            public juce::FileDragAndDropTarget,
                             private juce::AudioIODeviceCallback,
                             private juce::MidiInputCallback,
                             private juce::ChangeListener,
@@ -32,18 +26,10 @@ public:
     MainComponent();
     ~MainComponent() override;
 
-    void paint (juce::Graphics& g) override;
+    void loadFilesIntoTracks (const juce::StringArray& files) { view.loadFilesIntoTracks (files); }
+
     void resized() override;
-
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int x, int y) override;
-
-    // Loads up to six files into Tracks 1-6, in order, or opens a .sampler
-    // project folder (command line / Finder "Open With").
-    void loadFilesIntoTracks (const juce::StringArray& files);
-
     bool keyPressed (const juce::KeyPress& key) override;
-    void parentHierarchyChanged() override;
 
 private:
     // Audio thread
@@ -60,28 +46,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
     void timerCallback() override;
 
-    void selectTrack (int index);
     void openSettings();
-    void loadSample();
-    void loadIntoTrack (int track, const juce::File& file);
-    void showTrackName (int track);
-    void previewTrack();
-    // Export
-    void openExport();
-    void chooseExportFile (const exporter::Options& options);
-    void runExport (const exporter::Options& options, const juce::File& file);
-    void updateMidiMap (const sampler::MidiMap& map);
-    // Projects
-    void showProjectMenu (juce::Component& button);
-    void newProject();
-    void openProject();
-    void saveProject (bool chooseLocation);
-    juce::String applyProject (const juce::File& folder);
-    void resetTracks();
-    void showSession();
-    void showSoloState();
-    void updateWindowTitle();
-
     void startRecording();
     void stopRecording();
 
@@ -91,23 +56,12 @@ private:
     Recorder recorder;
     int recordingTrack = 0;
 
-    TransportBar transport;
-    std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
-    LoopEditor loopEditor { session.engine };
-    std::array<std::unique_ptr<LaneRow>, sampler::kNumTracks> lanes;
-    int selectedTrack = 0;
-
-    juce::File projectFolder; // invalid = unsaved project
-
-    juce::Component::SafePointer<juce::DialogWindow> settingsWindow, exportWindow;
-    std::unique_ptr<juce::FileChooser> fileChooser;
+    SamplerView view { session, settings, SamplerView::Mode::app };
+    juce::Component::SafePointer<juce::DialogWindow> settingsWindow;
 
     // Shared between threads.
     std::atomic<double> sampleRate { 44100.0 };
     std::atomic<float> inputPeak { 0.0f };
-    std::atomic<uint32_t> midiHits { 0 };        // bit per track, set on note-on
-    std::atomic<int> midiChannel { 0 };
-    std::array<std::atomic<int>, sampler::kNumTracks> midiNotes {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

@@ -141,8 +141,7 @@ LaneRow::LaneRow (int trackIndex) : track (trackIndex)
 void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
                         float volumeDb, float pan, bool soloed)
 {
-    volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
-    panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
+    setMix (muted, soloed, volumeDb, pan);
 
     noteValue = nv;
     noteValueBox.setSelectedId ((int) nv, juce::dontSendNotification);
@@ -154,9 +153,22 @@ void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, 
     stepsSlider.setValue (numSteps, juce::dontSendNotification);
     updateBarsBox();
 
-    muteButton.setToggleState (muted, juce::dontSendNotification);
-    soloButton.setToggleState (soloed, juce::dontSendNotification);
     grid.repaint();
+}
+
+void LaneRow::setMix (bool muted, bool soloed, float volumeDb, float pan)
+{
+    if (! volumeKnob.isMouseButtonDown())
+        volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
+    if (! panKnob.isMouseButtonDown())
+        panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
+
+    if (muted != muteButton.getToggleState())
+    {
+        muteButton.setToggleState (muted, juce::dontSendNotification);
+        grid.repaint();
+    }
+    soloButton.setToggleState (soloed, juce::dontSendNotification);
 }
 
 void LaneRow::setNoteValue (sampler::NoteValue nv)

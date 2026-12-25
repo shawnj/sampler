@@ -12,10 +12,10 @@ const juce::Identifier recordingsFolderKey { "recordingsFolder" };
 juce::String midiNoteKey (int track) { return "midiNoteTrack" + juce::String (track + 1); }
 } // namespace
 
-AppSettings::AppSettings()
+AppSettings::AppSettings (const juce::String& fileName)
 {
     juce::PropertiesFile::Options options;
-    options.applicationName = "Sampler";
+    options.applicationName = fileName;
     options.filenameSuffix = "settings";
     options.folderName = "Sampler";
     options.osxLibrarySubFolder = "Application Support";

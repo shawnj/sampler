@@ -40,6 +40,10 @@ public:
     void setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
                    float volumeDb = sampler::kDefaultVolumeDb, float pan = 0.0f, bool soloed = false);
 
+    // Shows only the mix, for a host that automates it. A knob being dragged
+    // stays with the mouse.
+    void setMix (bool muted, bool soloed, float volumeDb, float pan);
+
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& e) override;

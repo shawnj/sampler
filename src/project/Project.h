@@ -11,6 +11,7 @@
 #include <juce_core/juce_core.h>
 
 #include <array>
+#include <memory>
 
 // Everything a project saves. Plain data, so saving and loading can be tested
 // without any UI.
@@ -36,6 +37,9 @@ struct TrackState
     juce::String name;                          // empty = default "Track N"
     bool soloed = false;                        // missing in older projects: off
     sampler::EnvelopeSettings envelope;         // missing in older projects: no attack, full sustain
+    // The bytes of the sample file, when they are kept in memory (the plugin).
+    // Saving writes these, so `sample` need not exist.
+    std::shared_ptr<const juce::MemoryBlock> sampleData;
 };
 
 struct ProjectState
@@ -59,6 +63,15 @@ juce::String save (const ProjectState& state, const juce::File& folder);
 // Loads folder/project.json. Sample paths come back absolute. Returns an
 // error message, or empty on success.
 juce::String load (const juce::File& folder, ProjectState& state);
+
+// project.json as a var. sampleNames holds what to write as each track's
+// sample (empty = no sample).
+using SampleNames = std::array<juce::String, sampler::kNumTracks>;
+juce::var toVar (const ProjectState& state, const SampleNames& sampleNames);
+
+// The reverse. Fills in everything but TrackState::sample; the names come back
+// in sampleNames. Returns an error message, or empty on success.
+juce::String fromVar (const juce::var& root, ProjectState& state, SampleNames& sampleNames);
 
 // Makes sure a chosen path ends in ".sampler".
 juce::File withExtension (const juce::File& chosen);
