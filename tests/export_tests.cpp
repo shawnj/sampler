@@ -507,6 +507,93 @@ static void testEnvelopeApplies()
     CHECK (near (looped.getSample (0, len + 12000), 0.5, 2e-3));
 }
 
+// --- What a plugin needs from the engine ------------------------------------
+
+static void testNotesAtExactFrames()
+{
+    SamplerEngine engine (false);
+    engine.prepare (rate);
+    engine.setSample (0, makeSample (48000));
+    engine.setRegion (0, { 0.0, 48000.0, 0.0, 48000.0, true });
+    engine.setLooping (0, true);
+
+    juce::AudioBuffer<float> out (2, 2000);
+    out.clear();
+    const sampler::StepEvent events[] { { 300, 0, -1, 0.5f, false }, { 1200, 0, -1, 0.0f, true } };
+    engine.render (out.getArrayOfWritePointers(), 2, out.getNumSamples(), events, 2);
+
+    CHECK (silent (out, 0, 300));
+    CHECK (near (out.getSample (0, 300), 0.375)); // the velocity curve: 0.5 * 0.25 + 0.5 * 0.5
+    CHECK (near (out.getSample (0, 1199), 0.375));
+    CHECK (silent (out, 1200 + sampler::Voice::kFadeFrames + 1, 2000)); // note-off ends a loop
+
+    // A one-shot plays on after its note-off.
+    engine.setLooping (0, false);
+    out.clear();
+    engine.render (out.getArrayOfWritePointers(), 2, out.getNumSamples(), events, 2);
+    CHECK (near (out.getSample (0, 1999), 0.375));
+}
+
+static void testTrackOutputs()
+{
+    SamplerEngine engine (false);
+    engine.prepare (rate);
+    engine.setSample (0, makeSample (48000, 0.5f));
+    engine.setSample (1, makeSample (48000, 0.25f));
+
+    juce::AudioBuffer<float> main (2, 500), own (2, 500);
+    main.clear();
+    own.clear();
+    SamplerEngine::TrackOuts outs;
+    outs[1] = { own.getWritePointer (0), own.getWritePointer (1) };
+    const sampler::StepEvent events[] { { 100, 0, 0 }, { 100, 1, 0 } };
+    engine.render (main.getArrayOfWritePointers(), 2, 500, events, 2, &outs);
+
+    // Track 2 is on its own output and not in the mix.
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        CHECK (near (main.getSample (ch, 499), 0.5));
+        CHECK (near (own.getSample (ch, 499), 0.25));
+    }
+    CHECK (silent (own, 0, 100));
+
+    // Back in the mix.
+    main.clear();
+    engine.render (main.getArrayOfWritePointers(), 2, 500);
+    CHECK (near (main.getSample (0, 250), 0.75));
+}
+
+static void testOfflineWaitsForStretch()
+{
+    // Each tempo change needs a new stretch. Offline, the very next block
+    // already plays it: one beat of sound at every tempo, then silence.
+    SamplerEngine engine (true);
+    engine.prepare (rate);
+    engine.setOfflineRendering (true);
+    engine.setSample (0, makeSample (24000));
+    engine.setStretch (0, true, 1.0);
+
+    for (const double bpm : { 90.0, 150.0, 75.0, 120.0 })
+    {
+        engine.setTempo (bpm);
+        const int beat = (int) (rate * 60.0 / bpm);
+        juce::AudioBuffer<float> out (2, beat + 4800);
+        out.clear();
+        const sampler::StepEvent hit { 0, 0, 0 };
+        for (int done = 0; done < out.getNumSamples(); done += 512)
+        {
+            float* channels[] { out.getWritePointer (0, done), out.getWritePointer (1, done) };
+            engine.render (channels, 2, juce::jmin (512, out.getNumSamples() - done), &hit, done == 0 ? 1 : 0);
+        }
+
+        int last = 0;
+        for (int i = 0; i < out.getNumSamples(); ++i)
+            if (std::abs (out.getSample (0, i)) > 1.0e-6f)
+                last = i;
+        CHECK (std::abs (last - beat) <= 4);
+    }
+}
+
 int main()
 {
     testHitsLandOnTheGrid();
@@ -520,6 +607,9 @@ int main()
     testLiveStretchWorker();
     testSilencingCutsRingingSound();
     testEnvelopeApplies();
+    testNotesAtExactFrames();
+    testTrackOutputs();
+    testOfflineWaitsForStretch();
 
     if (failures == 0)
         std::printf ("All export tests passed\n");

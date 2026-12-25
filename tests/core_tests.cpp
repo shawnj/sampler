@@ -957,6 +957,203 @@ static void testVoiceLoopReleaseOnNoteOff()
     CHECK (! v.isActive());
 }
 
+// --- Following a host's transport ------------------------------------------
+
+// A hit, as a frame count since the run started.
+struct HostRun
+{
+    std::vector<int64_t> hits;
+    int64_t frames = 0;
+
+    void block (Sequencer& seq, const HostPosition& host, double sr, int numFrames, int track = 0)
+    {
+        StepEvent events[64];
+        const int n = seq.advanceWithHost (host, sr, numFrames, events, 64);
+        for (int i = 0; i < n; ++i)
+        {
+            CHECK (events[i].offset >= 0 && events[i].offset < numFrames);
+            CHECK (i == 0 || events[i].offset >= events[i - 1].offset);
+            if (events[i].track == track)
+                hits.push_back (frames + events[i].offset);
+        }
+        frames += numFrames;
+    }
+};
+
+static HostPosition hostAt (double beat, double bpm = 120.0)
+{
+    HostPosition host;
+    host.beat = beat;
+    host.bpm = bpm;
+    host.playing = true;
+    return host;
+}
+
+static void testHostMatchesOwnClock()
+{
+    // From beat 0, following a host gives the same frames as the own clock.
+    for (const int blockSize : { 32, 441, 512, 1000 })
+    {
+        Sequencer own, following;
+        for (auto* s : { &own, &following })
+            s->setPattern (0, 0x5a35u, 15, NoteValue::sixteenth);
+        own.setBpm (97.0);
+        own.setPlaying (true);
+
+        const int64_t total = 44100 * 20;
+        const auto expected = runSequencer (own, 0, 44100.0, total / blockSize * blockSize, blockSize);
+
+        HostRun run;
+        for (int64_t f = 0; f + blockSize <= total; f += blockSize)
+            run.block (following, hostAt ((double) f * 97.0 / 60.0 / 44100.0, 97.0), 44100.0, blockSize);
+
+        CHECK (run.hits.size() == expected.size());
+        for (size_t i = 0; i < std::min (run.hits.size(), expected.size()); ++i)
+            CHECK (std::abs (run.hits[i] - expected[i]) <= 1);
+    }
+}
+
+static void testHostStartsAnywhere()
+{
+    // Steps belong to the song position: at 120 BPM and 48 kHz a beat is 24000 frames.
+    Sequencer seq;
+    seq.setPattern (0, 0b0010u, 4, NoteValue::quarter); // beats 1, 5, 9...
+
+    HostRun mid;
+    for (int i = 0; i < 100; ++i)
+        mid.block (seq, hostAt (4.5 + i * 480 / 24000.0), 48000.0, 480);
+    CHECK (mid.hits.size() == 1 && mid.hits[0] == 12000);
+    CHECK (seq.isPlaying());
+    CHECK (seq.stepAt (0, seq.getBeatPosition()) == 2); // beat 6.5
+
+    // Starting a rounding error past a step still plays it, once.
+    for (const double error : { -1.0e-9, 0.0, 1.0e-9 })
+    {
+        Sequencer s;
+        s.setPattern (0, 0b0010u, 4, NoteValue::quarter);
+        HostRun run;
+        for (int i = 0; i < 10; ++i)
+            run.block (s, hostAt (5.0 + error + i * 480 / 24000.0), 48000.0, 480);
+        CHECK (run.hits.size() == 1 && run.hits[0] == 0);
+    }
+
+    // Jumping somewhere else plays from there.
+    HostRun jump;
+    jump.block (seq, hostAt (2.0), 48000.0, 480);
+    jump.block (seq, hostAt (9.0), 48000.0, 480);
+    jump.block (seq, hostAt (1.0), 48000.0, 480);
+    CHECK (jump.hits.size() == 2 && jump.hits[0] == 480 && jump.hits[1] == 960);
+}
+
+static void testHostStoppedCountInAndPatternOff()
+{
+    Sequencer seq;
+    seq.setPattern (0, 0xfu, 4, NoteValue::quarter);
+
+    HostRun run;
+    auto stopped = hostAt (0.0);
+    stopped.playing = false;
+    run.block (seq, stopped, 48000.0, 480);
+    CHECK (run.hits.empty() && ! seq.isPlaying());
+
+    // A count-in before the song is silent; beat 0 plays.
+    HostRun countIn;
+    for (int i = 0; i < 101; ++i)
+        countIn.block (seq, hostAt (-2.0 + i * 480 / 24000.0), 48000.0, 480);
+    CHECK (countIn.hits.size() == 1 && countIn.hits[0] == 48000);
+
+    // Pattern off: the clock moves on, silently.
+    seq.setPatternOn (false);
+    HostRun off;
+    off.block (seq, hostAt (8.0), 48000.0, 48000);
+    CHECK (off.hits.empty() && seq.isPlaying());
+    CHECK (near (seq.getBeatPosition(), 10.0));
+}
+
+static void testHostLoop()
+{
+    // A 1-beat loop (beats 4 to 5) with a hit on every beat and a block size
+    // that does not divide it: exactly one hit each time round.
+    constexpr int blockSize = 500, beatFrames = 24000;
+    for (const bool tellsLoop : { true, false })
+        for (const bool blockAligned : { true, false })
+        {
+            if (! tellsLoop && ! blockAligned)
+                continue; // a mid-block wrap cannot be known without the loop points
+
+            Sequencer seq;
+            seq.setPattern (0, 0xffu, 8, NoteValue::quarter);
+            HostRun run;
+            int64_t songFrame = 0; // since beat 4
+            for (int i = 0; i < 480; ++i)
+            {
+                int n = blockSize - (blockAligned ? 0 : 7);
+                auto host = hostAt (4.0 + (double) songFrame / beatFrames);
+                host.looping = tellsLoop;
+                host.loopStart = 4.0;
+                host.loopEnd = 5.0;
+                run.block (seq, host, 48000.0, n);
+                songFrame = (songFrame + n) % beatFrames;
+            }
+            CHECK (run.hits.size() == (size_t) ((run.frames - 1) / beatFrames + 1));
+            for (size_t i = 0; i < run.hits.size(); ++i)
+                CHECK (std::abs (run.hits[i] - (int64_t) i * beatFrames) <= 1);
+        }
+
+    // A host that only wraps between blocks reports the loop start next.
+    // The step there has already played, so it must not play again.
+    Sequencer seq;
+    seq.setPattern (0, 0xffu, 8, NoteValue::quarter);
+    HostRun run;
+    auto host = hostAt (5.0 - 100.0 / beatFrames);
+    host.looping = true;
+    host.loopStart = 4.0;
+    host.loopEnd = 5.0;
+    run.block (seq, host, 48000.0, blockSize);
+    host.beat = 4.0;
+    run.block (seq, host, 48000.0, blockSize);
+    CHECK (run.hits.size() == 1 && std::abs (run.hits[0] - 100) <= 1);
+}
+
+static void testHostTempoRamp()
+{
+    // The tempo changes on every block, so each block's end is only a guess
+    // at where the next one starts. Every step still plays exactly once.
+    for (const double direction : { 1.0, -1.0 })
+    {
+        Sequencer seq;
+        seq.setPattern (0, 0xffffu, 16, NoteValue::sixteenth);
+        HostRun run;
+        double beat = 0.0, bpm = 140.0;
+        for (int i = 0; i < 3000; ++i)
+        {
+            const double nextBpm = bpm + direction * 0.02;
+            run.block (seq, hostAt (beat, bpm), 44100.0, 256);
+            beat += 256.0 * 0.5 * (bpm + nextBpm) / 60.0 / 44100.0; // the true ramp
+            bpm = nextBpm;
+        }
+        const auto expected = (int64_t) std::floor (beat / 0.25) + 1;
+        CHECK (std::abs ((int64_t) run.hits.size() - expected) <= 1);
+        for (size_t i = 1; i < run.hits.size(); ++i)
+        {
+            const auto gap = run.hits[i] - run.hits[i - 1];
+            CHECK (gap > 2500 && gap < 9000);
+        }
+    }
+}
+
+static void testInsertEvent()
+{
+    StepEvent events[3];
+    int n = 0;
+    n = insertEvent (events, n, 3, { 50, 0, 0 });
+    n = insertEvent (events, n, 3, { 10, 1, -1, 0.5f, true });
+    n = insertEvent (events, n, 3, { 10, 1, -1, 0.5f, false }); // a retrigger keeps its order
+    CHECK (n == 3);
+    CHECK (events[0].noteOff && ! events[1].noteOff && events[2].offset == 50);
+    CHECK (insertEvent (events, n, 3, {}) == 3); // full
+}
+
 int main()
 {
     testStepLengths();
@@ -973,6 +1170,12 @@ int main()
     testSequencerBlockSizeIndependent();
     testSequencerPolymeter();
     testSequencerMuteAndStop();
+    testHostMatchesOwnClock();
+    testHostStartsAnywhere();
+    testHostStoppedCountInAndPatternOff();
+    testHostLoop();
+    testHostTempoRamp();
+    testInsertEvent();
     testVolumeAndPanLaws();
     testMuteAndSolo();
     testGainRampIsSmooth();
