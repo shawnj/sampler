@@ -220,7 +220,9 @@ void SamplerEngine::setStretch (int track, bool on, double beats)
 
 void SamplerEngine::setTempo (double bpm)
 {
-    tempo = sampler::clampBpm (bpm);
+    bpm = sampler::clampBpm (bpm);
+    if (juce::approximatelyEqual (tempo.exchange (bpm), bpm))
+        return; // hosts report their tempo on every block
 
     for (int i = 0; i < sampler::kNumTracks; ++i)
         if (stretchAffectedBy (i))
@@ -282,6 +284,7 @@ void SamplerEngine::updateStretch (int track)
     if (track < 0 || track >= sampler::kNumTracks)
         return;
 
+    const juce::ScopedLock oneAtATime (stretchLock);
     auto& t = tracks[(size_t) track];
     std::shared_ptr<const SampleData> sample;
     std::shared_ptr<const StretchedSample> current;
@@ -406,12 +409,35 @@ void SamplerEngine::prepare (double outputSampleRate)
     }
 }
 
-void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames,
-                            const sampler::StepEvent* events, int numEvents)
+namespace
 {
+// Velocity curve: gentle square law, so soft hits are still audible.
+float velocityGain (float v) noexcept { return v * v * 0.5f + v * 0.5f; }
+} // namespace
+
+void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames,
+                            const sampler::StepEvent* events, int numEvents, const TrackOuts* trackOuts)
+{
+    if (offlineRendering)
+    {
+        for (int i = 0; i < sampler::kNumTracks; ++i)
+            if (stretchAffectedBy (i))
+                updateStretch (i);
+
+        const juce::SpinLock::ScopedLockType sl (lock);
+        renderLocked (outputs, numOutputs, numFrames, events, numEvents, trackOuts);
+        return;
+    }
+
     const juce::SpinLock::ScopedTryLockType sl (lock);
-    if (! sl.isLocked())
-        return; // a sample is being swapped; skip one block rather than wait
+    if (sl.isLocked()) // else a sample is being swapped; skip one block rather than wait
+        renderLocked (outputs, numOutputs, numFrames, events, numEvents, trackOuts);
+}
+
+// The caller holds lock.
+void SamplerEngine::renderLocked (float* const* outputs, int numOutputs, int numFrames,
+                                  const sampler::StepEvent* events, int numEvents, const TrackOuts* trackOuts)
+{
 
     const auto triggers = pendingTriggers.exchange (0);
     const auto releases = pendingReleases.exchange (0);
@@ -483,16 +509,23 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
 
         if ((triggers & bit) != 0)
         {
-            // Velocity curve: gentle square law, so soft hits are still audible.
-            const float v = pendingVelocity[(size_t) i].load();
-            t.voice.trigger (region, increment, v * v * 0.5f + v * 0.5f);
+            t.voice.trigger (region, increment, velocityGain (pendingVelocity[(size_t) i].load()));
         }
         else if ((releases & bit) != 0 && region.loop)
         {
             t.voice.release(); // envelope release, or the short fade without one
         }
 
-        // Render in segments, retriggering at each sequencer step for this track.
+        // This track's own output, or the main one.
+        float* out[2] { numOutputs > 0 ? outputs[0] : nullptr, numOutputs > 1 ? outputs[1] : nullptr };
+        if (trackOuts != nullptr)
+            if (const auto& own = (*trackOuts)[(size_t) i]; own.left != nullptr || own.right != nullptr)
+            {
+                out[0] = own.left;
+                out[1] = own.right;
+            }
+
+        // Render in segments, split at each event for this track.
         int cursor = 0;
 
         auto renderUntil = [&] (int frame)
@@ -501,11 +534,11 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
                 return;
 
             float* segment[2] {};
-            for (int ch = 0; ch < juce::jmin (2, numOutputs); ++ch)
-                segment[ch] = outputs[ch] != nullptr ? outputs[ch] + cursor : nullptr;
+            for (int ch = 0; ch < 2; ++ch)
+                segment[ch] = out[ch] != nullptr ? out[ch] + cursor : nullptr;
 
             t.voice.render (audio.getArrayOfReadPointers(), audio.getNumChannels(),
-                            audioLength, segment, juce::jmin (2, numOutputs), frame - cursor, region,
+                            audioLength, segment, 2, frame - cursor, region,
                             &t.mix, &t.filter);
             cursor = frame;
         };
@@ -516,7 +549,10 @@ void SamplerEngine::render (float* const* outputs, int numOutputs, int numFrames
                 continue;
 
             renderUntil (events[e].offset);
-            t.voice.trigger (region, increment, 1.0f);
+            if (! events[e].noteOff)
+                t.voice.trigger (region, increment, velocityGain (events[e].velocity));
+            else if (region.loop)
+                t.voice.release();
         }
 
         renderUntil (numFrames);

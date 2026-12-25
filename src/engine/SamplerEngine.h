@@ -143,10 +143,26 @@ public:
     // --- Audio thread -------------------------------------------------------
 
     void prepare (double outputSampleRate);
-    // Renders all tracks. events (sorted by offset) trigger tracks at exact
-    // frames inside the block, for the step sequencer.
+
+    // A stereo pair of channels to add audio to. A null channel is skipped.
+    struct StereoOut
+    {
+        float* left = nullptr;
+        float* right = nullptr;
+    };
+    using TrackOuts = std::array<StereoOut, sampler::kNumTracks>;
+
+    // Renders all tracks. events (sorted by offset) trigger or release tracks
+    // at exact frames inside the block. With trackOuts, a track that has
+    // channels there plays into them instead of outputs.
     void render (float* const* outputs, int numOutputs, int numFrames,
-                 const sampler::StepEvent* events = nullptr, int numEvents = 0);
+                 const sampler::StepEvent* events = nullptr, int numEvents = 0,
+                 const TrackOuts* trackOuts = nullptr);
+
+    // On while a host renders faster than real time (an offline bounce).
+    // render() then waits for samples and for Stretch to BPM, instead of
+    // skipping a block or playing an outdated stretch. Set it between blocks.
+    void setOfflineRendering (bool offline) noexcept { offlineRendering = offline; }
 
     static constexpr int64_t maxFileFrames = 48000 * 60 * 10; // 10 minutes at 48 kHz
 
@@ -154,6 +170,8 @@ private:
     class StretchWorker;
 
     void requestStretch (int track);
+    void renderLocked (float* const* outputs, int numOutputs, int numFrames,
+                       const sampler::StepEvent* events, int numEvents, const TrackOuts* trackOuts);
     bool stretchAffectedBy (int track) const { return tracks[(size_t) track].stretchOn.load(); }
 
     struct Track
@@ -190,6 +208,8 @@ private:
     std::array<std::atomic<float>, sampler::kNumTracks> pendingVelocity {};
     std::atomic<double> outputRate { 44100.0 };
     std::atomic<double> tempo { 120.0 };
+    bool offlineRendering = false; // audio thread only
+    juce::CriticalSection stretchLock; // one stretch at a time, so an older one never lands last
 
     std::unique_ptr<StretchWorker> worker; // last, so it stops before the tracks go
 
