@@ -86,6 +86,7 @@ target_sources(Sampler PRIVATE
     src/engine/Recorder.cpp
     src/engine/PatternExporter.cpp
     src/project/Project.cpp
+    src/session/SamplerSession.cpp
     src/ui/ExportComponent.cpp
     src/ui/SettingsComponent.cpp
     src/ui/TransportBar.cpp
@@ -166,4 +167,25 @@ if(SAMPLER_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
     add_test(NAME export_tests COMMAND sampler_export_tests)
+endif()
+
+if(SAMPLER_BUILD_TESTS)
+    juce_add_console_app(sampler_session_tests PRODUCT_NAME "sampler_session_tests")
+    target_sources(sampler_session_tests PRIVATE
+        tests/session_tests.cpp
+        src/engine/PatternExporter.cpp
+        src/engine/SamplerEngine.cpp
+        src/project/Project.cpp
+        src/session/SamplerSession.cpp)
+    target_include_directories(sampler_session_tests PRIVATE src src/engine)
+    target_compile_definitions(sampler_session_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(sampler_session_tests
+        PRIVATE
+            sampler_core
+            juce::juce_audio_formats
+            juce::juce_events
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME session_tests COMMAND sampler_session_tests)
 endif()

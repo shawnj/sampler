@@ -143,7 +143,6 @@ void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, 
 {
     volumeKnob.setValue (sampler::clampVolumeDb (volumeDb), juce::dontSendNotification);
     panKnob.setValue (sampler::clampPan (pan), juce::dontSendNotification);
-    mixChanged();
 
     noteValue = nv;
     noteValueBox.setSelectedId ((int) nv, juce::dontSendNotification);
@@ -157,12 +156,7 @@ void LaneRow::setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, 
 
     muteButton.setToggleState (muted, juce::dontSendNotification);
     soloButton.setToggleState (soloed, juce::dontSendNotification);
-    if (onMuteChanged)
-        onMuteChanged (track, muted);
-    if (onSoloChanged)
-        onSoloChanged (track, soloed);
-
-    patternChanged();
+    grid.repaint();
 }
 
 void LaneRow::setNoteValue (sampler::NoteValue nv)
@@ -220,7 +214,7 @@ void LaneRow::patternChanged()
 void LaneRow::mixChanged()
 {
     if (onMixChanged)
-        onMixChanged (track, getVolumeDb(), getPan());
+        onMixChanged (track, (float) volumeKnob.getValue(), (float) panKnob.getValue());
 }
 
 uint32_t LaneRow::getStepMask() const
@@ -240,9 +234,7 @@ void LaneRow::setSampleName (const juce::String& name)
 
 void LaneRow::setTrackName (const juce::String& name)
 {
-    customName = project::cleanTrackName (name);
-    if (customName == project::displayTrackName (track, {}))
-        customName = {}; // typing the default name back in clears the custom one
+    customName = project::customTrackName (track, name);
     nameLabel.setText (project::displayTrackName (track, customName), juce::dontSendNotification);
 }
 

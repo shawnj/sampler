@@ -24,7 +24,6 @@ public:
 
     // The track's own name; empty means the default "Track N". Double-click
     // the name in the lane to edit it.
-    juce::String getTrackName() const { return customName; }
     void setTrackName (const juce::String& name);
 
     sampler::NoteValue getNoteValue() const { return noteValue; }
@@ -32,15 +31,12 @@ public:
     int getNumSteps() const { return (int) steps.size(); }
     bool isStepOn (int step) const { return steps[(size_t) step]; }
     uint32_t getStepMask() const;
-    bool isMuted() const { return muteButton.getToggleState(); }
-    bool isSoloed() const { return soloButton.getToggleState(); }
 
     // Dims the steps when another track's solo leaves this one silent.
     void setSilencedBySolo (bool silenced);
-    float getVolumeDb() const { return (float) volumeKnob.getValue(); }
-    float getPan() const { return (float) panKnob.getValue(); }
 
-    // Replaces the whole lane (used when opening a project).
+    // Shows a whole lane without calling any of the callbacks below, which are
+    // for the user's own edits.
     void setState (sampler::NoteValue nv, int numSteps, uint32_t stepMask, bool muted,
                    float volumeDb = sampler::kDefaultVolumeDb, float pan = 0.0f, bool soloed = false);
 
