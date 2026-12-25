@@ -21,6 +21,7 @@ struct SampleData
     juce::AudioBuffer<float> buffer; // 1 or 2 channels
     double sampleRate = 44100.0;
     juce::File file;
+    std::shared_ptr<const juce::MemoryBlock> fileData; // the whole file, if loaded with loadFileData
 
     int64_t getLength() const noexcept { return buffer.getNumSamples(); }
     double getLengthSeconds() const noexcept { return (double) getLength() / sampleRate; }
@@ -59,8 +60,13 @@ public:
     // --- Message thread -----------------------------------------------------
 
     // Loads a WAV or AIFF file into a track. Returns an error message, or an
-    // empty string on success. Markers reset to the whole file.
+    // empty string on success. Markers reset to the whole file. Any thread
+    // but the audio thread may call it, one call at a time.
     juce::String loadFile (int track, const juce::File& file);
+
+    // Same, from the bytes of a file, which the sample keeps so that they can
+    // be saved again. file gives the name and need not exist.
+    juce::String loadFileData (int track, std::shared_ptr<const juce::MemoryBlock> data, const juce::File& file);
 
     // Puts an already loaded sample into a track (shared, not copied), with
     // markers reset to the whole sample. Used by the offline exporter, which
@@ -169,6 +175,8 @@ public:
 private:
     class StretchWorker;
 
+    juce::String loadFrom (int track, std::unique_ptr<juce::AudioFormatReader> reader, const juce::File& file,
+                           std::shared_ptr<const juce::MemoryBlock> data);
     void requestStretch (int track);
     void renderLocked (float* const* outputs, int numOutputs, int numFrames,
                        const sampler::StepEvent* events, int numEvents, const TrackOuts* trackOuts);

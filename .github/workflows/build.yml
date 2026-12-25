@@ -69,6 +69,21 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
 
+      # The plugin is not in the DMG yet; this is for trying it out.
+      # ditto keeps the bundle's permissions, which upload-artifact would drop.
+      - name: Package VST3
+        run: |
+          VST3=$(find build/SamplerPlugin_artefacts -name "Sampler.vst3" -type d | head -1)
+          echo "Found $VST3"
+          codesign --force --deep --sign - "$VST3"
+          codesign --verify --deep --strict "$VST3"
+          ditto -c -k --keepParent "$VST3" Sampler-VST3.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sampler-VST3
+          path: Sampler-VST3.zip
+
       - name: Package DMG
         env:
           DMG: ${{ steps.version.outputs.dmg }}

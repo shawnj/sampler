@@ -78,9 +78,8 @@ juce_add_gui_app(Sampler
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 
-target_sources(Sampler PRIVATE
-    src/Main.cpp
-    src/MainComponent.cpp
+# Shared by the app and the plugin.
+set(SAMPLER_SHARED_SOURCES
     src/AppSettings.cpp
     src/engine/SamplerEngine.cpp
     src/engine/Recorder.cpp
@@ -88,10 +87,17 @@ target_sources(Sampler PRIVATE
     src/project/Project.cpp
     src/session/SamplerSession.cpp
     src/ui/ExportComponent.cpp
-    src/ui/SettingsComponent.cpp
+    src/ui/MidiMapEditor.cpp
+    src/ui/SamplerView.cpp
     src/ui/TransportBar.cpp
     src/ui/LoopEditor.cpp
     src/ui/LaneRow.cpp)
+
+target_sources(Sampler PRIVATE
+    ${SAMPLER_SHARED_SOURCES}
+    src/Main.cpp
+    src/MainComponent.cpp
+    src/ui/SettingsComponent.cpp)
 
 target_include_directories(Sampler PRIVATE src)
 
@@ -107,6 +113,53 @@ target_link_libraries(Sampler
         juce::juce_audio_utils
         juce::juce_audio_formats
         juce::juce_audio_devices
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# VST3 plugin: the same sampler as an instrument for a DAW.
+#
+# DAWs find the plugin in saved projects by the two codes below, so they must
+# never change.
+# ---------------------------------------------------------------------------
+juce_add_plugin(SamplerPlugin
+    PRODUCT_NAME "Sampler"
+    VERSION "${SAMPLER_VERSION}"
+    COMPANY_NAME "Sampler"
+    BUNDLE_ID "io.github.shawnj.sampler.plugin"
+    PLUGIN_MANUFACTURER_CODE Shnj
+    PLUGIN_CODE Smp6
+    FORMATS VST3
+    VST3_CATEGORIES Instrument Sampler
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+target_sources(SamplerPlugin PRIVATE
+    ${SAMPLER_SHARED_SOURCES}
+    src/plugin/PluginEditor.cpp
+    src/plugin/PluginProcessor.cpp)
+
+target_include_directories(SamplerPlugin PRIVATE src)
+
+target_compile_definitions(SamplerPlugin PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(SamplerPlugin
+    PRIVATE
+        sampler_core
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_audio_processors
         juce::juce_gui_extra
     PUBLIC
         juce::juce_recommended_config_flags
@@ -188,4 +241,26 @@ if(SAMPLER_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
     add_test(NAME session_tests COMMAND sampler_session_tests)
+endif()
+
+if(SAMPLER_BUILD_TESTS)
+    juce_add_console_app(sampler_plugin_tests PRODUCT_NAME "sampler_plugin_tests")
+    target_sources(sampler_plugin_tests PRIVATE
+        tests/plugin_tests.cpp
+        ${SAMPLER_SHARED_SOURCES}
+        src/plugin/PluginEditor.cpp
+        src/plugin/PluginProcessor.cpp)
+    target_include_directories(sampler_plugin_tests PRIVATE src src/engine)
+    target_compile_definitions(sampler_plugin_tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(sampler_plugin_tests
+        PRIVATE
+            sampler_core
+            juce::juce_audio_utils
+            juce::juce_audio_formats
+            juce::juce_audio_processors
+            juce::juce_gui_extra
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+    add_test(NAME plugin_tests COMMAND sampler_plugin_tests)
 endif()

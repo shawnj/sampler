@@ -29,6 +29,9 @@ public:
     // Re-read the track's sample (after a load).
     void sampleChanged();
 
+    // Shows the track's pitch, filter, envelope and stretch as they are now.
+    void refreshSoundControls();
+
     // Called by the UI timer to move the play cursor.
     void updatePlayPosition();
 
@@ -50,7 +53,6 @@ private:
     enum class Marker { none, start, end, loopStart, loopEnd };
 
     void rebuildPeaks();
-    void refreshSoundControls();
     void pitchChanged();
     void filterChanged();
     void envelopeChanged();
