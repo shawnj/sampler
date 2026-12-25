@@ -3,9 +3,8 @@
 #include "AppSettings.h"
 #include "MidiMap.h"
 #include "engine/Recorder.h"
-#include "engine/SamplerEngine.h"
 #include "engine/PatternExporter.h"
-#include "project/Project.h"
+#include "session/SamplerSession.h"
 #include "ui/LaneRow.h"
 #include "ui/LoopEditor.h"
 #include "ui/TransportBar.h"
@@ -17,7 +16,8 @@
 #include <memory>
 
 // The main window's content: transport bar, track tabs, loop editor and the
-// six drum-player lanes. It also owns the audio device and MIDI input.
+// six drum-player lanes. It shows and edits a SamplerSession, and owns the
+// audio device and MIDI input.
 //
 // The audio callback advances the step sequencer, renders the sampler engine
 // with the steps at exact frames, and meters the input.
@@ -64,45 +64,40 @@ private:
     void openSettings();
     void loadSample();
     void loadIntoTrack (int track, const juce::File& file);
-    void trackNameChanged (int track, const juce::String& name);
+    void showTrackName (int track);
     void previewTrack();
     // Export
     void openExport();
-    exporter::Pattern capturePattern() const;
     void chooseExportFile (const exporter::Options& options);
     void runExport (const exporter::Options& options, const juce::File& file);
     void updateMidiMap (const sampler::MidiMap& map);
-    void pushPattern (int track);
     // Projects
     void showProjectMenu (juce::Component& button);
     void newProject();
     void openProject();
     void saveProject (bool chooseLocation);
     juce::String applyProject (const juce::File& folder);
-    ProjectState captureProject() const;
     void resetTracks();
-    void updateMuteSolo();
+    void showSession();
+    void showSoloState();
     void updateWindowTitle();
-    bool hasContent() const;
 
     void startRecording();
     void stopRecording();
 
     AppSettings settings;
     juce::AudioDeviceManager deviceManager;
-    SamplerEngine engine;
-    sampler::Sequencer sequencer;
+    SamplerSession session;
     Recorder recorder;
     int recordingTrack = 0;
 
     TransportBar transport;
     std::array<juce::TextButton, sampler::kNumTracks> trackTabs;
-    LoopEditor loopEditor { engine };
+    LoopEditor loopEditor { session.engine };
     std::array<std::unique_ptr<LaneRow>, sampler::kNumTracks> lanes;
     int selectedTrack = 0;
 
-    juce::File projectFolder;                                  // invalid = unsaved project
-    std::array<juce::File, sampler::kNumTracks> trackFiles;    // source file of each track's sample
+    juce::File projectFolder; // invalid = unsaved project
 
     juce::Component::SafePointer<juce::DialogWindow> settingsWindow, exportWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;

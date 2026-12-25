@@ -68,4 +68,7 @@ juce::File withExtension (const juce::File& chosen);
 constexpr int maxTrackNameLength = 32;
 juce::String cleanTrackName (const juce::String& name);
 juce::String displayTrackName (int track, const juce::String& name);
+
+// The name to store for a track: cleaned, or empty when it is just the default.
+juce::String customTrackName (int track, const juce::String& name);
 } // namespace project

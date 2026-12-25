@@ -99,6 +99,12 @@ juce::String displayTrackName (int track, const juce::String& name)
     return name.isNotEmpty() ? name : "Track " + juce::String (track + 1);
 }
 
+juce::String customTrackName (int track, const juce::String& name)
+{
+    const auto cleaned = cleanTrackName (name);
+    return cleaned == displayTrackName (track, {}) ? juce::String() : cleaned;
+}
+
 juce::File withExtension (const juce::File& chosen)
 {
     return chosen.hasFileExtension (extension) ? chosen : chosen.withFileExtension (extension);
