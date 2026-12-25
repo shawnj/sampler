@@ -69,32 +69,41 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
 
-      # The plugin is not in the DMG yet; this is for trying it out.
-      # ditto keeps the bundle's permissions, which upload-artifact would drop.
-      - name: Package VST3
+      # No Apple Developer account: ad-hoc sign the app and the plugin so they
+      # run on Apple silicon.
+      - name: Sign
         run: |
+          APP=$(find build/Sampler_artefacts -name "Sampler.app" -type d | head -1)
           VST3=$(find build/SamplerPlugin_artefacts -name "Sampler.vst3" -type d | head -1)
-          echo "Found $VST3"
-          codesign --force --deep --sign - "$VST3"
-          codesign --verify --deep --strict "$VST3"
-          ditto -c -k --keepParent "$VST3" Sampler-VST3.zip
+          echo "Found $APP and $VST3"
+          for BUNDLE in "$APP" "$VST3"; do
+            codesign --force --deep --sign - "$BUNDLE"
+            codesign --verify --deep --strict "$BUNDLE"
+          done
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "VST3=$VST3" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Sampler-VST3
-          path: Sampler-VST3.zip
+      # pluginval loads the plugin the way a DAW does and tries to break it.
+      # To update it, change the version and the checksum together.
+      - name: Validate plugin
+        env:
+          PLUGINVAL_VERSION: v1.0.4
+          PLUGINVAL_SHA256: 3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/pluginval_macOS.zip"
+          echo "$PLUGINVAL_SHA256  pluginval.zip" | shasum -a 256 -c -
+          ditto -x -k pluginval.zip pluginval
+          pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate "$PWD/$VST3"
 
       - name: Package DMG
         env:
           DMG: ${{ steps.version.outputs.dmg }}
         run: |
-          APP=$(find build -name "Sampler.app" -type d -path "*Release*" | head -1)
-          echo "Found $APP"
           echo "App version: $(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString || true)"
-          # No Apple Developer account: ad-hoc sign so it runs on Apple silicon.
-          codesign --force --deep --sign - "$APP"
           mkdir -p dmg
-          cp -R "$APP" dmg/
+          ditto "$APP" dmg/Sampler.app
+          ditto "$VST3" dmg/Sampler.vst3
+          cp "docs/How to install.txt" dmg/
           ln -s /Applications dmg/Applications
           hdiutil create -volname "Sampler" -srcfolder dmg -ov -format UDZO "$DMG"
 

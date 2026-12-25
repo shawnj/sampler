@@ -1,6 +1,6 @@
 # Sampler
 
-A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 and [JUCE](https://juce.com).
+A 6-track sampler and step sequencer for Apple silicon Macs, as an app and as a VST3 plugin for your DAW. Built with C++20 and [JUCE](https://juce.com).
 
 ![Sampler with a six-track drum pattern loaded and the kick's waveform open in the loop editor](docs/screenshot.png)
 
@@ -18,6 +18,7 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 - Save and open projects (`.sampler` folders that hold their samples)
 - Export the pattern to WAV or AIFF: a stereo mix, plus optional stems (one file per track)
 - MIDI input: notes 36 to 41 (C1 to F1) trigger Tracks 1 to 6 by default. You can change the mapping in Settings.
+- A VST3 instrument plugin that follows your DAW's tempo and transport, with automation and optional separate track outputs
 - A Settings window for the audio input and output device, input channels, sample rate, buffer size, recording bit depth and MIDI input devices
 
 ### Status
@@ -30,6 +31,7 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 | v0.4 | Recording from audio input | Done |
 | v0.5 | Save/open projects, reopen last project | Done |
 | Since v0.5 | App icon, volume/pan knobs, track names, pitch and filter, 6 tracks, export, 1 or 2 bar lanes, choosable recordings folder, Stretch to BPM | Done |
+| v0.13 | VST3 plugin | Done |
 
 ## Using it
 
@@ -49,11 +51,29 @@ A 6-track sampler and step sequencer for Apple silicon Macs, built with C++20 an
 - **Tempo:** change the BPM at any time; lanes stay in sync.
 - **Open files at launch:** `open -a Sampler --args a.wav b.wav` loads up to six files into Tracks 1 to 6.
 
+## Using the plugin
+
+![The Sampler plugin, with Pattern on and the tempo from the DAW at the top right](docs/plugin-screenshot.png)
+
+The plugin has the same tracks, lanes and loop editor as the app. Add it to a MIDI or instrument track. These things differ:
+
+- **Transport:** the lanes follow your DAW's play position, loop and tempo, so there is no Play or BPM. Steps line up with the start of the song. Stopping the DAW stops the sound.
+- **Pattern on/off:** turn the pattern off to play the tracks only from MIDI notes (36 to 41, C1 to F1, by default). MIDI notes also play while the pattern is on.
+- **Automation:** volume, pan, mute, solo, pitch, fine tune, cutoff, resonance and the envelope of every track appear in your DAW as `T1 Volume`, `T1 Pan` and so on. In Ableton Live, click **Configure** on the device and move a knob to add it.
+- **Separate outputs:** in the plugin's **Settings**, give a track its own output to process it on its own in your DAW. It then leaves the main mix. In Ableton Live, add an audio track and set **Audio From** to the Sampler track, then pick the output below it.
+- **Saving:** everything, including the samples, is saved inside your DAW project, so you can move or delete the original files. The plugin tells you when the samples pass 50 MB. **Project** still opens and saves `.sampler` folders, to swap work with the app.
+- **Recording:** record in your DAW or in the app, then load the file.
+- **Window size:** drag the bottom right corner.
+
 ## Install a build
 
 Every merged pull request publishes a new GitHub Release with the DMG attached, so the easiest way to get the latest build is the **Releases** page of this repository: open the newest release and download `Sampler-<version>.dmg`.
 
 Pull requests that are still open also build a DMG. To get one, open the run under **Actions** and download the **Sampler-macOS** artifact. GitHub delivers it as a zip file; unzip it to get the DMG.
+
+The DMG holds the app, the plugin and a short install guide.
+
+### The app
 
 The app is not signed with an Apple Developer ID, so macOS blocks it the first time you open it. After you drag it to Applications, use either of these to open it:
 
@@ -62,14 +82,22 @@ The app is not signed with an Apple Developer ID, so macOS blocks it the first t
 
 On macOS 15 and later, right-clicking the app and choosing **Open** no longer bypasses this check.
 
+### The VST3 plugin
+
+1. Quit your DAW, then drag `Sampler.vst3` from the DMG into `~/Library/Audio/Plug-Ins/VST3`. In Finder, press Cmd+Shift+G to go there. If the folder does not exist, create it.
+2. The plugin is not signed either, and **Open Anyway** is not reliable for plugins. In Terminal, run `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Sampler.vst3`. Do this again after each update.
+3. Open your DAW and rescan its plugins. In Ableton Live, turn on **Use VST3 Plug-In System Folders** under **Plug-Ins** in Live's settings. Sampler is listed under **Plug-Ins**; Live's own instrument of the same name is a different one.
+
+The plugin needs a DAW that supports VST3 and runs natively on Apple silicon, not under Rosetta. Logic Pro and GarageBand do not support VST3.
+
 ### Releases and version numbers
 
 Each merge to `main` gets the next tag in the form `vMAJOR.MINOR.N`:
 
-- `MAJOR.MINOR` comes from `project(Sampler VERSION ...)` in `CMakeLists.txt` (currently `0.12`).
-- `N` counts up by one with every merge: `v0.12.0`, `v0.12.1`, `v0.12.2`, and so on.
-- To start a new series, change the version in `CMakeLists.txt` (for example to `0.13.0`). The next merge is then released as `v0.13.0`.
-- The app's own version (in Finder's Get Info) is set to the same number when CI builds it, so you never edit the version by hand for each pull request. Local builds show the version from `CMakeLists.txt`.
+- `MAJOR.MINOR` comes from `project(Sampler VERSION ...)` in `CMakeLists.txt` (currently `0.13`).
+- `N` counts up by one with every merge: `v0.13.0`, `v0.13.1`, `v0.13.2`, and so on.
+- To start a new series, change the version in `CMakeLists.txt` (for example to `0.14.0`). The next merge is then released as `v0.14.0`.
+- The version of the app and the plugin (in Finder's Get Info) is set to the same number when CI builds it, so you never edit the version by hand for each pull request. Local builds show the version from `CMakeLists.txt`.
 
 The release notes list the pull requests merged since the previous release. You can still release by hand by pushing a tag (for example `git tag v1.0.0 && git push --tags`); that release uses your tag as is.
 
@@ -85,6 +113,7 @@ cd ~/repos/sampler
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release -j
 open build/Sampler_artefacts/Release/Sampler.app
+# The plugin is build/SamplerPlugin_artefacts/Release/VST3/Sampler.vst3
 
 # Run the unit tests
 ctest --test-dir build --output-on-failure
@@ -112,11 +141,11 @@ src/session/ One sampler instance's state and playback, with no UI (the window s
 tests/       Unit tests for src/core, recorder round trips (WAV at 16/24/32-bit), export, project save/load, sessions, and the plugin's processor
 assets/icon/ App icon: icon.svg source, icon-1024.png (used by the build), Sampler.icns
 tools/       make_icon.py regenerates the icon PNG and .icns from icon.svg
-.github/     CI: build, test and package a DMG on macos-15; release it on merge
+.github/     CI: build, test, validate the plugin and package a DMG on macos-15; release it on merge
 ```
 
 ## License
 
 This project is licensed under the GNU Affero General Public License v3, the same open-source license that JUCE is used under here. See [LICENSE](LICENSE).
 
-Time-stretching uses [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear), both MIT licensed.
+Time-stretching uses [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear), both MIT licensed. The plugin uses Steinberg's VST 3 SDK, as included in JUCE, which is also [MIT licensed](https://github.com/steinbergmedia/vst3sdk/blob/master/LICENSE.txt).
